@@ -8,6 +8,7 @@ import typer
 
 from automation_cli.cli import validate
 from automation_cli.cli.options import GlobalOpts, SubmitOpts
+from automation_cli.core import exit_codes
 from automation_cli.engine.run_submit import run_submit
 from automation_cli.render.summary_out import emit_summary
 
@@ -70,7 +71,7 @@ def submit(
     )
     summary = asyncio.run(run_submit(opts, argv))
     emit_summary(summary, output)
-    raise typer.Exit(0)
+    raise typer.Exit(exit_codes.resolve(summary))
 
 
 def _collect_jobs(

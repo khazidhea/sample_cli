@@ -1,0 +1,3 @@
+{"name":"web-02","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"gpu-01","type":"z9.mega","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"web-03","type":"c5.large","region":"eu-west-2","image":"ubuntu-24.04"}

@@ -5,6 +5,7 @@ import os
 import niquests
 
 from automation_cli.cli.options import SubmitOpts
+from automation_cli.core import classify
 from automation_cli.core.canonical import canonical_bytes
 from automation_cli.core.endpoint import normalize
 from automation_cli.core.hashing import payload_hash
@@ -187,24 +188,60 @@ async def _post(context: RunContext, job: Job, payload: dict):
 
 
 async def _record_reply(context: RunContext, job: Job, response) -> str:
-    body = response.json() if response.status_code == _CREATED else {}
-    succeeded = response.status_code == _CREATED
+    verdict = classify.for_status(response.status_code)
+    body = response.json()
+    succeeded = verdict == classify.Verdict.SUCCESS
     context.stream.emit(
         vocab.NARRATE_HTTP_RESPONSE,
+        level='info' if succeeded else 'error',
         job=job.name,
         op_id=job.op_id,
         attempt=1,
         status=response.status_code,
         instance_id=body.get('instance_id'),
+        error=body.get('detail'),
     )
+    if succeeded:
+        await _record_success(context, job, response.status_code, body)
+        return 'succeeded'
+    await _record_rejection(context, job, response.status_code, body)
+    return 'failed'
+
+
+async def _record_success(
+    context: RunContext,
+    job: Job,
+    status: int,
+    body: dict,
+) -> None:
     await tx.apply(context.sessions, tx.Change(
         run_id=context.run_id,
         op_id=job.op_id,
-        event=vocab.ATTEMPT_OK if succeeded else vocab.ATTEMPT_FAILED,
+        event=vocab.ATTEMPT_OK,
         from_status='in_flight',
-        to_status='succeeded' if succeeded else 'failed',
+        to_status='succeeded',
         ts=context.now(),
-        detail=json.dumps({'http_status': response.status_code}),
+        detail=json.dumps({'http_status': status}),
         fields={'instance_id': body.get('instance_id')},
     ))
-    return 'succeeded' if succeeded else 'failed'
+
+
+async def _record_rejection(
+    context: RunContext,
+    job: Job,
+    status: int,
+    body: dict,
+) -> None:
+    detail = body.get('detail', '')
+    reason = f'invalid_input: {detail}'
+    context.stream.emit_state(job.name, job.op_id, 'in_flight', 'failed')
+    await tx.apply(context.sessions, tx.Change(
+        run_id=context.run_id,
+        op_id=job.op_id,
+        event=vocab.ATTEMPT_REJECTED,
+        from_status='in_flight',
+        to_status='failed',
+        ts=context.now(),
+        detail=json.dumps({'http_status': status}),
+        fields={'reason': reason},
+    ))

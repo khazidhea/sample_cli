@@ -8,6 +8,11 @@ from fakecloud.store import Instance, Store
 _CONFLICT = 409
 _NOT_FOUND = 404
 _REPLAYED = 200
+_BAD_REQUEST = 400
+
+_KNOWN_TYPE_FAMILIES = frozenset((
+    'c5', 'c6', 'm5', 'm6', 'r5', 'r6', 't3', 'p4',
+))
 
 
 class CreateRequest(BaseModel):
@@ -18,6 +23,9 @@ class CreateRequest(BaseModel):
 
     def fingerprint(self) -> str:
         return self.model_dump_json()
+
+    def type_family(self) -> str:
+        return self.type.split('.')[0]
 
 
 def register_routes(app: FastAPI, store: Store) -> None:
@@ -50,6 +58,11 @@ def _create(
     idempotency_key: str,
     response: Response,
 ) -> dict[str, str | bool]:
+    if request.type_family() not in _KNOWN_TYPE_FAMILIES:
+        raise HTTPException(
+            status_code=_BAD_REQUEST,
+            detail=f'unknown instance type "{request.type}"',
+        )
     record = store.lookup_key(idempotency_key)
     if record is not None:
         if record.fingerprint != request.fingerprint():

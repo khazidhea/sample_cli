@@ -12,6 +12,7 @@ JOB_SUPERSEDED = 'job.superseded'
 ATTEMPT_STARTED = 'attempt.started'
 ATTEMPT_OK = 'attempt.ok'
 ATTEMPT_FAILED = 'attempt.failed'
+ATTEMPT_REJECTED = 'attempt.rejected'
 
 # Narration (stderr, may evolve)
 NARRATE_BATCH_ACCEPTED = 'batch.accepted'

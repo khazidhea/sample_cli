@@ -60,6 +60,19 @@ def test_id_does_not_depend_on_request_order():
     assert late['instance_id'] == lone['instance_id']
 
 
+def test_unknown_instance_type_is_a_400_with_the_reason():
+    client = TestClient(create_app(seed=42))
+
+    response = client.post(
+        '/v1/instances',
+        json={**WEB_PAYLOAD, 'type': 'z9.mega'},
+        headers={'Idempotency-Key': 'bad-type-key'},
+    )
+
+    assert response.status_code == 400
+    assert 'z9.mega' in response.json()['detail']
+
+
 def test_second_create_of_same_name_draws_next_id():
     client = TestClient(create_app(seed=42))
 
