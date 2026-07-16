@@ -41,10 +41,10 @@ async def _run_to_completion(
 ) -> dict[str, int]:
     summary = {'succeeded': 0, 'skipped': 0, 'failed': 0}
     await _start_run(context, opts, argv)
-    plan = await dedup.decide(context.sessions, opts.jobs)
+    plan = await dedup.decide(context.sessions, opts.jobs, opts.force)
     _narrate_skips(context, plan)
     summary['skipped'] = len(plan.skips)
-    jobs = await _register_all(context, tuple(plan.to_submit))
+    jobs = await _register_all(context, plan)
     outcomes = await _submit_all(context, jobs, opts.concurrency)
     for outcome in outcomes:
         summary[outcome] += 1
@@ -90,12 +90,17 @@ def _narrate_skips(context: RunContext, plan: dedup.DedupPlan) -> None:
 
 async def _register_all(
     context: RunContext,
-    payloads: tuple[dict, ...],
+    plan: dedup.DedupPlan,
 ) -> list[Job]:
-    if not payloads:
+    if not plan.to_submit:
         return []
-    jobs = [_build_job(context, payload) for payload in payloads]
-    await jobs_repo.register_batch(context.sessions, jobs, context.run_id)
+    jobs = [_build_job(context, payload) for payload in plan.to_submit]
+    await jobs_repo.register_batch(
+        context.sessions,
+        jobs,
+        context.run_id,
+        supersedes=plan.supersedes,
+    )
     context.stream.emit(
         vocab.NARRATE_BATCH_ACCEPTED,
         jobs=len(jobs),

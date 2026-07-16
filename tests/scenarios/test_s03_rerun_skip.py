@@ -53,6 +53,58 @@ def test_rerun_never_contacts_the_service(fakecloud, tmp_path):
     assert server.app.state.requests_seen == requests_before
 
 
+def force_web01(server, tmp_path):
+    return run_cli([
+        'submit',
+        '--name', 'web-01',
+        '--type', 'c5.large',
+        '--region', 'eu-west-1',
+        '--image', 'ubuntu-24.04',
+        '--force',
+        '--endpoint', server.base_url,
+        '--state-file', str(tmp_path / 'state.db'),
+        '--output', 'json',
+    ])
+
+
+def test_force_mints_a_sibling_operation(fakecloud, tmp_path):
+    server = fakecloud(seed=42)
+    submit_batch(server, tmp_path)
+
+    forced = force_web01(server, tmp_path)
+
+    assert forced.exit_code == 0
+    assert forced.summary()['succeeded'] == 1
+    assert forced.summary()['skipped'] == 0
+    web01_rows = [
+        job for job in read_jobs(tmp_path / 'state.db')
+        if job['name'] == 'web-01'
+    ]
+    assert len(web01_rows) == 2
+    [old] = [job for job in web01_rows if job['superseded_by']]
+    [new] = [job for job in web01_rows if not job['superseded_by']]
+    assert old['superseded_by'] == new['op_id']
+    assert old['hash'] == new['hash']
+    assert old['key'] != new['key']
+    assert old['instance_id'] != new['instance_id']
+    assert_invariants(tmp_path / 'state.db')
+
+
+def test_after_force_plain_rerun_dedups_from_the_new_row(
+    fakecloud,
+    tmp_path,
+):
+    server = fakecloud(seed=42)
+    submit_batch(server, tmp_path)
+    force_web01(server, tmp_path)
+    requests_before = server.app.state.requests_seen
+
+    rerun = submit_batch(server, tmp_path)
+
+    assert rerun.summary()['skipped'] == 3
+    assert server.app.state.requests_seen == requests_before
+
+
 def test_skips_are_narrated_with_existing_instance(fakecloud, tmp_path):
     server = fakecloud(seed=42)
     submit_batch(server, tmp_path)

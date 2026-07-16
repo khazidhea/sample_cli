@@ -20,28 +20,50 @@ class DedupPlan:
 
     to_submit: list[dict] = field(default_factory=list)
     skips: list[Skip] = field(default_factory=list)
+    supersedes: dict[str, str] = field(default_factory=dict)
 
 
-async def decide(sessions: Sessions, payloads: tuple[dict, ...]) -> DedupPlan:
+async def decide(
+    sessions: Sessions,
+    payloads: tuple[dict, ...],
+    force: bool = False,
+) -> DedupPlan:
     """Split payloads into new operations and dedup skips.
 
     A hash that already succeeded is skipped and reported with its
     existing instance id. Only live (non-superseded) rows shield.
+    ``force`` registers a new operation regardless; the matched live
+    row is superseded at registration so later dedup answers from
+    the new operation.
     """
     hashes = [payload_hash(payload) for payload in payloads]
     live = await _live_rows(sessions, hashes)
     plan = DedupPlan()
     for payload, digest in zip(payloads, hashes, strict=True):
-        row = live.get(digest)
-        if row is not None and row.status == 'succeeded':
-            plan.skips.append(Skip(
-                name=row.name,
-                hash=digest,
-                instance_id=row.instance_id,
-            ))
-        else:
-            plan.to_submit.append(payload)
+        _decide_one(plan, payload, digest, live.get(digest), force)
     return plan
+
+
+def _decide_one(
+    plan: DedupPlan,
+    payload: dict,
+    digest: str,
+    row: Job | None,
+    force: bool,
+) -> None:
+    if force:
+        plan.to_submit.append(payload)
+        if row is not None:
+            plan.supersedes[digest] = row.op_id
+        return
+    if row is not None and row.status == 'succeeded':
+        plan.skips.append(Skip(
+            name=row.name,
+            hash=digest,
+            instance_id=row.instance_id,
+        ))
+        return
+    plan.to_submit.append(payload)
 
 
 async def _live_rows(

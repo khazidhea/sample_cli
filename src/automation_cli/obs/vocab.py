@@ -8,6 +8,7 @@ both state the same durable fact, the name is deliberately identical.
 
 # Journal (canonical, stable)
 JOB_REGISTERED = 'job.registered'
+JOB_SUPERSEDED = 'job.superseded'
 ATTEMPT_STARTED = 'attempt.started'
 ATTEMPT_OK = 'attempt.ok'
 ATTEMPT_FAILED = 'attempt.failed'
