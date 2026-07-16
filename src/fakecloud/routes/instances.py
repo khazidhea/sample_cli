@@ -1,11 +1,13 @@
 import asyncio
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
+from fakecloud.chaos import Chaos
 from fakecloud.faults import behaviors
-from fakecloud.faults.script import FaultScript
+from fakecloud.faults.script import FaultRule, FaultScript
 from fakecloud.ratelimit import TokenBucket
 from fakecloud.store import Instance, Store
 
@@ -32,13 +34,24 @@ class CreateRequest(BaseModel):
         return self.type.split('.')[0]
 
 
-def register_routes(
-    app: FastAPI,
-    store: Store,
-    script: FaultScript,
-    bucket: TokenBucket | None = None,
-    latency: float = 0,
-) -> None:
+@dataclass
+class ServiceParts:
+    """Everything the routes consult, bundled once."""
+
+    store: Store
+    script: FaultScript
+    bucket: TokenBucket | None = None
+    latency: float = 0
+    chaos: Chaos | None = None
+
+    def next_fault(self, name: str) -> FaultRule | None:
+        rule = self.script.next_fault(name)
+        if rule is None and self.chaos is not None:
+            return self.chaos.roll()
+        return rule
+
+
+def register_routes(app: FastAPI, parts: ServiceParts) -> None:
     @app.post('/v1/instances', status_code=201)
     async def create_instance(
         request: CreateRequest,
@@ -46,22 +59,22 @@ def register_routes(
         response: Response,
         raw_request: Request,
     ) -> dict[str, str | bool]:
-        if latency:
-            await asyncio.sleep(latency)
-        _enforce_rate(bucket)
-        rule = script.next_fault(request.name)
+        if parts.latency:
+            await asyncio.sleep(parts.latency)
+        _enforce_rate(parts.bucket)
+        rule = parts.next_fault(request.name)
         await behaviors.before_create(rule)
-        body = _create(store, request, idempotency_key, response)
+        body = _create(parts.store, request, idempotency_key, response)
         await behaviors.after_create(rule, raw_request.scope)
         return body
 
     @app.get('/v1/instances')
     async def lookup_instance(key: str) -> dict[str, str | bool]:
-        behaviors.apply_lookup(script.next_lookup_fault(key))
-        record = store.lookup_key(key)
+        behaviors.apply_lookup(parts.script.next_lookup_fault(key))
+        record = parts.store.lookup_key(key)
         still_exists = (
             record is not None
-            and record.instance.instance_id in store.instances
+            and record.instance.instance_id in parts.store.instances
         )
         if not still_exists:
             raise HTTPException(
