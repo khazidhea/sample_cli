@@ -4,6 +4,7 @@ _ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 _TIME_CHARS = 10
 _RANDOM_CHARS = 16
 _BITS_PER_CHAR = 5
+_CHAR_MASK = (1 << _BITS_PER_CHAR) - 1
 
 
 def mint(rng: random.Random, now_ms: int) -> str:
@@ -16,6 +17,6 @@ def _encode(number: int, width: int) -> str:
     chars = []
     remaining = number
     for _ in range(width):
-        chars.append(_ALPHABET[remaining & 0b11111])
+        chars.append(_ALPHABET[remaining & _CHAR_MASK])
         remaining >>= _BITS_PER_CHAR
     return ''.join(reversed(chars))

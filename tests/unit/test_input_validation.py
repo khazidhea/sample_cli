@@ -12,7 +12,7 @@ VALID = {
 
 def write_jsonl(tmp_path, lines):
     path = tmp_path / 'jobs.jsonl'
-    path.write_text('\n'.join(lines) + '\n')
+    path.write_text('\n'.join([*lines, '']))
     return path
 
 

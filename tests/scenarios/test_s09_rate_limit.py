@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tests.db_reader import read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
@@ -21,7 +21,7 @@ def submit_fleet(server, tmp_path):
 
 
 def test_hidden_rate_limit_is_survived_as_a_set(fakecloud, tmp_path):
-    server = fakecloud(seed=42, rate_limit=8.0)
+    server = fakecloud(seed=SEED, rate_limit=8.0)
 
     outcome = submit_fleet(server, tmp_path)
 
@@ -34,7 +34,7 @@ def test_hidden_rate_limit_is_survived_as_a_set(fakecloud, tmp_path):
 
 
 def test_one_429_pauses_globally_and_halves_the_rate(fakecloud, tmp_path):
-    server = fakecloud(seed=42, rate_limit=8.0)
+    server = fakecloud(seed=SEED, rate_limit=8.0)
 
     outcome = submit_fleet(server, tmp_path)
 

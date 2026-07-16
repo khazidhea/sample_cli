@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from tests.db_reader import read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
@@ -26,7 +26,7 @@ def fixed_file(tmp_path) -> Path:
 
 
 def test_corrected_payload_becomes_a_new_operation(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_file(server, tmp_path, INSTANCES / 'mixed.jsonl')
 
     rerun = submit_file(server, tmp_path, fixed_file(tmp_path))
@@ -49,7 +49,7 @@ def test_corrected_payload_becomes_a_new_operation(fakecloud, tmp_path):
 
 
 def test_status_lists_both_generations_newest_first(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_file(server, tmp_path, INSTANCES / 'mixed.jsonl')
     submit_file(server, tmp_path, fixed_file(tmp_path))
 

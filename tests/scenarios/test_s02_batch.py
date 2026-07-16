@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tests.db_reader import read_events, read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
@@ -18,7 +18,7 @@ def submit_batch(server, tmp_path):
 
 
 def test_batch_of_three_succeeds_as_a_set(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     outcome = submit_batch(server, tmp_path)
 
@@ -30,7 +30,7 @@ def test_batch_of_three_succeeds_as_a_set(fakecloud, tmp_path):
 
 
 def test_every_job_gets_its_own_key(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_batch(server, tmp_path)
 
@@ -42,7 +42,7 @@ def test_the_whole_plan_is_durable_before_the_first_request(
     fakecloud,
     tmp_path,
 ):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_batch(server, tmp_path)
 
@@ -60,7 +60,7 @@ def test_the_whole_plan_is_durable_before_the_first_request(
 
 
 def test_batch_accepted_narration(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     outcome = submit_batch(server, tmp_path)
 

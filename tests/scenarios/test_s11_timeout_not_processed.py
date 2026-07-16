@@ -1,5 +1,5 @@
 from tests.db_reader import read_events, read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 KAFKA = [
@@ -24,7 +24,7 @@ def submit_kafka(server, tmp_path):
 
 
 def test_timeout_reconciles_to_not_found_then_retries(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=STALL)
+    server = fakecloud(seed=SEED, script=STALL)
 
     outcome = submit_kafka(server, tmp_path)
 
@@ -38,7 +38,7 @@ def test_timeout_reconciles_to_not_found_then_retries(fakecloud, tmp_path):
 
 
 def test_ambiguity_hits_disk_before_the_reconcile_asks(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=STALL)
+    server = fakecloud(seed=SEED, script=STALL)
 
     submit_kafka(server, tmp_path)
 
@@ -57,7 +57,7 @@ def test_ambiguity_hits_disk_before_the_reconcile_asks(fakecloud, tmp_path):
 
 
 def test_reconcile_conclusion_is_narrated(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=STALL)
+    server = fakecloud(seed=SEED, script=STALL)
 
     outcome = submit_kafka(server, tmp_path)
 

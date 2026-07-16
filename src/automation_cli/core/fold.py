@@ -1,20 +1,22 @@
 from collections.abc import Iterable
 from types import MappingProxyType
 
+from automation_cli.core import status
+
 _STATUS_AFTER = MappingProxyType({
-    'job.registered': 'pending',
-    'attempt.failed': 'pending',
-    'reconcile.not_found': 'pending',
-    'retry.matched': 'pending',
-    'attempt.started': 'in_flight',
-    'attempt.ok': 'succeeded',
-    'reconcile.found': 'succeeded',
-    'attempt.rejected': 'failed',
-    'budget.exhausted': 'failed',
-    'attempt.timeout': 'ambiguous',
-    'attempt.lost': 'ambiguous',
-    'drain.timeout': 'ambiguous',
-    'recover.stale': 'ambiguous',
+    'job.registered': status.PENDING,
+    'attempt.failed': status.PENDING,
+    'reconcile.not_found': status.PENDING,
+    'retry.matched': status.PENDING,
+    'attempt.started': status.IN_FLIGHT,
+    'attempt.ok': status.SUCCEEDED,
+    'reconcile.found': status.SUCCEEDED,
+    'attempt.rejected': status.FAILED,
+    'budget.exhausted': status.FAILED,
+    'attempt.timeout': status.AMBIGUOUS,
+    'attempt.lost': status.AMBIGUOUS,
+    'drain.timeout': status.AMBIGUOUS,
+    'recover.stale': status.AMBIGUOUS,
 })
 
 

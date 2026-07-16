@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from tests.db_reader import read_jobs, read_runs
+from tests.helpers import SEED
 from tests.invariants import assert_invariants
 from tests.proc_harness import spawn_cli
 
@@ -26,7 +27,7 @@ def test_two_processes_split_the_work_without_overlap(
     fakecloud,
     tmp_path,
 ):
-    server = fakecloud(seed=42, latency=0.2)
+    server = fakecloud(seed=SEED, latency=0.2)
 
     first = spawn_submit(server, tmp_path)
     first.wait_for_event(
@@ -53,7 +54,7 @@ def test_registration_race_mints_one_key_per_payload(
     fakecloud,
     tmp_path,
 ):
-    server = fakecloud(seed=42, latency=0.1)
+    server = fakecloud(seed=SEED, latency=0.1)
 
     first = spawn_submit(server, tmp_path)
     second = spawn_submit(server, tmp_path)

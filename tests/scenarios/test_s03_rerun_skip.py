@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tests.db_reader import read_events, read_jobs, read_runs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
@@ -18,7 +18,7 @@ def submit_batch(server, tmp_path):
 
 
 def test_rerun_skips_all_three_and_exits_zero(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
     rerun = submit_batch(server, tmp_path)
@@ -29,7 +29,7 @@ def test_rerun_skips_all_three_and_exits_zero(fakecloud, tmp_path):
 
 
 def test_rerun_touches_neither_jobs_nor_events(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
     state_db = tmp_path / 'state.db'
     jobs_before = read_jobs(state_db)
@@ -44,7 +44,7 @@ def test_rerun_touches_neither_jobs_nor_events(fakecloud, tmp_path):
 
 
 def test_rerun_never_contacts_the_service(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
     requests_before = server.app.state.requests_seen
 
@@ -68,7 +68,7 @@ def force_web01(server, tmp_path):
 
 
 def test_force_mints_a_sibling_operation(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
     forced = force_web01(server, tmp_path)
@@ -94,7 +94,7 @@ def test_after_force_plain_rerun_dedups_from_the_new_row(
     fakecloud,
     tmp_path,
 ):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
     force_web01(server, tmp_path)
     requests_before = server.app.state.requests_seen
@@ -106,7 +106,7 @@ def test_after_force_plain_rerun_dedups_from_the_new_row(
 
 
 def test_skips_are_narrated_with_existing_instance(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
     rerun = submit_batch(server, tmp_path)

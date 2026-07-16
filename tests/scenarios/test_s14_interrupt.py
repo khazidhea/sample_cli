@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tests.db_reader import read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 from tests.proc_harness import created_201, spawn_cli
 
@@ -64,7 +64,7 @@ def status_counts(tmp_path):
 
 
 def test_sigint_drains_then_exits_three(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=SCRIPT)
+    server = fakecloud(seed=SEED, script=SCRIPT)
 
     handle = interrupted_submit(server, tmp_path)
 
@@ -83,7 +83,7 @@ def test_sigint_drains_then_exits_three(fakecloud, tmp_path):
 
 
 def test_resume_settles_the_drain_leftovers(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=SCRIPT)
+    server = fakecloud(seed=SEED, script=SCRIPT)
     handle = interrupted_submit(server, tmp_path)
     assert handle.finish() == 3
 

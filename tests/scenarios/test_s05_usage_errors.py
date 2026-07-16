@@ -1,6 +1,6 @@
 import json
 
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 
 INLINE = [
     '--name', 'web-01',
@@ -54,7 +54,7 @@ def test_endpoint_mismatch_is_refused_without_writes(
     fakecloud,
     tmp_path,
 ):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     first = submit(
         [*INLINE, '--endpoint', server.base_url, '--output', 'json'],
         tmp_path,
@@ -85,7 +85,7 @@ def test_broken_file_is_rejected_whole_with_line_numbers(tmp_path):
     ]
     lines[2] = json.dumps({'name': 'web-2', 'region': 'eu-west-1'})
     lines[6] = '{"name": "web-6", "type":'
-    broken.write_text('\n'.join(lines) + '\n')
+    broken.write_text('\n'.join([*lines, '']))
 
     outcome = submit(['--input', str(broken)], tmp_path)
 

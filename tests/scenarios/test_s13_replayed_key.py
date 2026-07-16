@@ -1,5 +1,5 @@
 from tests.db_reader import read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 VAULT = [
@@ -27,7 +27,7 @@ def submit_vault(server, tmp_path):
 
 
 def test_retry_is_replayed_not_reexecuted(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=FAIL_AFTER)
+    server = fakecloud(seed=SEED, script=FAIL_AFTER)
 
     outcome = submit_vault(server, tmp_path)
 
@@ -43,7 +43,7 @@ def test_retry_is_replayed_not_reexecuted(fakecloud, tmp_path):
 
 
 def test_the_replay_is_visible_in_narration(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=FAIL_AFTER)
+    server = fakecloud(seed=SEED, script=FAIL_AFTER)
 
     outcome = submit_vault(server, tmp_path)
 

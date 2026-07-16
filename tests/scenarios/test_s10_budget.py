@@ -1,7 +1,7 @@
 import socket
 
 from tests.db_reader import read_events, read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 WEB09 = [
@@ -59,7 +59,7 @@ def test_rerun_when_service_is_back_matches_the_failed_row(
     submit_web09(endpoint, tmp_path)
     [before] = read_jobs(tmp_path / 'state.db')
 
-    fakecloud(seed=42, port=port)
+    fakecloud(seed=SEED, port=port)
     rerun = submit_web09(endpoint, tmp_path)
 
     assert rerun.exit_code == 0

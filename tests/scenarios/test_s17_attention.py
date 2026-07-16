@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
 
@@ -50,7 +50,7 @@ def test_attention_surfaces_exactly_what_needs_a_human(
     fakecloud,
     tmp_path,
 ):
-    server = fakecloud(seed=42, script=OPERATOR_SCRIPT)
+    server = fakecloud(seed=SEED, script=OPERATOR_SCRIPT)
     build_operator_db(server, tmp_path)
 
     outcome = attention(tmp_path, server, ['--output', 'json'])
@@ -66,7 +66,7 @@ def test_attention_surfaces_exactly_what_needs_a_human(
 
 
 def test_superseded_failures_stop_alarming(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=OPERATOR_SCRIPT)
+    server = fakecloud(seed=SEED, script=OPERATOR_SCRIPT)
     base = build_operator_db(server, tmp_path)
     fixed = tmp_path / 'fixed.jsonl'
     fixed.write_text(
@@ -83,7 +83,7 @@ def test_superseded_failures_stop_alarming(fakecloud, tmp_path):
 
 
 def test_listing_is_exit_zero_but_fail_if_any_alarms(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=OPERATOR_SCRIPT)
+    server = fakecloud(seed=SEED, script=OPERATOR_SCRIPT)
     build_operator_db(server, tmp_path)
 
     plain = attention(tmp_path, server)
@@ -94,7 +94,7 @@ def test_listing_is_exit_zero_but_fail_if_any_alarms(fakecloud, tmp_path):
 
 
 def test_healthy_db_alarms_on_nothing(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     run_cli([
         'submit',
         '--input', str(INSTANCES / 'instances.jsonl'),

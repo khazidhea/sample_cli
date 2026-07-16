@@ -1,8 +1,10 @@
 import httpx
 
+from tests.helpers import SEED
+
 
 def test_fakecloud_fixture_serves_real_http(fakecloud):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     payload = {
         'name': 'web-01',

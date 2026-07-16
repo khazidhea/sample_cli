@@ -5,6 +5,8 @@ from typer.testing import CliRunner
 
 from automation_cli.app import app
 
+SEED = 42
+
 _runner = CliRunner()
 
 

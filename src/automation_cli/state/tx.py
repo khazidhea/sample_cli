@@ -93,11 +93,11 @@ async def _supersede_failed_generations(
 
 
 def _snapshot_values(change: Change) -> dict:
-    values = {
+    snapshot = {
         'status': change.to_status,
         'updated_at': change.ts,
         **change.fields,
     }
     if change.count_attempt:
-        values['attempts'] = Job.attempts + 1
-    return values
+        snapshot['attempts'] = Job.attempts + 1
+    return snapshot

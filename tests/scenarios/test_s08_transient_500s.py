@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tests.db_reader import read_events, read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
@@ -20,7 +20,7 @@ def submit_batch(server, tmp_path):
 
 
 def test_two_500s_are_survived_with_backoff(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=DB01_SCRIPT)
+    server = fakecloud(seed=SEED, script=DB01_SCRIPT)
 
     outcome = submit_batch(server, tmp_path)
 
@@ -36,12 +36,12 @@ def test_two_500s_are_survived_with_backoff(fakecloud, tmp_path):
 
 
 def test_every_attempt_reuses_the_same_key(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=DB01_SCRIPT)
+    server = fakecloud(seed=SEED, script=DB01_SCRIPT)
 
     submit_batch(server, tmp_path)
 
-    flaky = fakecloud(seed=42, script=DB01_SCRIPT)
-    clean = fakecloud(seed=42)
+    flaky = fakecloud(seed=SEED, script=DB01_SCRIPT)
+    clean = fakecloud(seed=SEED)
     for index, reference in enumerate((flaky, clean)):
         run_cli([
             'submit',
@@ -58,7 +58,7 @@ def test_failed_attempts_are_journaled_before_the_next_try(
     fakecloud,
     tmp_path,
 ):
-    server = fakecloud(seed=42, script=DB01_SCRIPT)
+    server = fakecloud(seed=SEED, script=DB01_SCRIPT)
 
     outcome = submit_batch(server, tmp_path)
 

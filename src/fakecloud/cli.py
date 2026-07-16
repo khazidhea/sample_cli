@@ -11,6 +11,8 @@ from fakecloud.chaos import Dials
 
 app = typer.Typer(help='Simulated cloud API with injectable failures.')
 
+DEFAULT_SEED = 42
+
 RateLimitFlag = Annotated[str | None, typer.Option(
     '--rate-limit',
     help='Hidden 429 threshold, e.g. 5/s.',
@@ -24,7 +26,7 @@ ScriptFlag = Annotated[Path | None, typer.Option(
 def serve(
     port: Annotated[int, typer.Option('--port')] = 8080,
     host: Annotated[str, typer.Option('--host')] = '127.0.0.1',
-    seed: Annotated[int, typer.Option('--seed')] = 42,
+    seed: Annotated[int, typer.Option('--seed')] = DEFAULT_SEED,
     script: ScriptFlag = None,
     rate_limit: RateLimitFlag = None,
     latency_ms: Annotated[int, typer.Option('--latency-ms')] = 0,

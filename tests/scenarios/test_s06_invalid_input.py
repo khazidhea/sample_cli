@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tests.db_reader import read_events, read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
@@ -18,7 +18,7 @@ def submit_mixed(server, tmp_path):
 
 
 def test_one_bad_job_does_not_abort_the_batch(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     outcome = submit_mixed(server, tmp_path)
 
@@ -29,7 +29,7 @@ def test_one_bad_job_does_not_abort_the_batch(fakecloud, tmp_path):
 
 
 def test_the_rejection_is_terminal_on_attempt_one(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_mixed(server, tmp_path)
 
@@ -48,7 +48,7 @@ def test_the_rejection_is_terminal_on_attempt_one(fakecloud, tmp_path):
 
 
 def test_the_servers_message_is_surfaced_verbatim(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     outcome = submit_mixed(server, tmp_path)
 

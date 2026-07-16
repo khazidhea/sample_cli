@@ -4,8 +4,12 @@ from types import MappingProxyType
 from automation_cli.net.errors import TransportFailure
 
 _RATE_LIMITED_STATUS = 429
-_SUCCESS_RANGE = range(200, 300)
-_CLIENT_ERROR_RANGE = range(400, 500)
+_MIN_SUCCESS = 200
+_MIN_REDIRECT = 300
+_MIN_CLIENT_ERROR = 400
+_MIN_SERVER_ERROR = 500
+_SUCCESS_RANGE = range(_MIN_SUCCESS, _MIN_REDIRECT)
+_CLIENT_ERROR_RANGE = range(_MIN_CLIENT_ERROR, _MIN_SERVER_ERROR)
 
 
 class Verdict(Enum):

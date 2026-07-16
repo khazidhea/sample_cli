@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fakecloud.app import create_app
+from tests.helpers import SEED
 
 PAYLOAD = {
     'name': 'db-01',
@@ -23,7 +24,7 @@ def post(client, name: str = 'db-01', key: str = 'key-db'):
 
 def test_scripted_500_fires_exactly_times_then_clears():
     client = TestClient(create_app(
-        seed=42,
+        seed=SEED,
         script=[{'match': 'db-01', 'fault': 'http_500', 'times': 2}],
     ))
 
@@ -34,7 +35,7 @@ def test_scripted_500_fires_exactly_times_then_clears():
 
 def test_scripted_fault_never_creates_anything():
     app = create_app(
-        seed=42,
+        seed=SEED,
         script=[{'match': 'db-01', 'fault': 'http_500', 'times': 1}],
     )
     client = TestClient(app)
@@ -45,7 +46,7 @@ def test_scripted_fault_never_creates_anything():
 
 
 def test_rate_limit_answers_429_with_retry_after():
-    client = TestClient(create_app(seed=42, rate_limit=3.0))
+    client = TestClient(create_app(seed=SEED, rate_limit=3.0))
 
     codes = [
         post(client, name=f'node-{index}', key=f'key-{index}').status_code
@@ -61,7 +62,7 @@ def test_rate_limit_answers_429_with_retry_after():
 
 def test_stall_before_create_times_out_and_creates_nothing(fakecloud):
     server = fakecloud(
-        seed=42,
+        seed=SEED,
         script=[{'match': 'kafka-01', 'fault': 'stall_before_create'}],
     )
 
@@ -83,7 +84,7 @@ def test_stall_before_create_times_out_and_creates_nothing(fakecloud):
 
 def test_drop_response_after_create_is_a_transport_error(fakecloud):
     server = fakecloud(
-        seed=42,
+        seed=SEED,
         script=[{
             'match': 'cache-02',
             'fault': 'drop_response_after_create',
@@ -113,7 +114,7 @@ def test_drop_response_after_create_is_a_transport_error(fakecloud):
 
 def test_fail_after_create_returns_500_but_creates(fakecloud):
     server = fakecloud(
-        seed=42,
+        seed=SEED,
         script=[{
             'match': 'vault-01',
             'fault': 'fail_after_create',
@@ -140,7 +141,7 @@ def test_fail_after_create_returns_500_but_creates(fakecloud):
 
 def test_lookup_faults_degrade_the_answer_channel():
     client = TestClient(create_app(
-        seed=42,
+        seed=SEED,
         script=[{'match': 'lookup:*', 'fault': 'http_503', 'times': 2}],
     ))
     post(client, name='node-11', key='key-11')
@@ -155,7 +156,7 @@ def test_lookup_faults_degrade_the_answer_channel():
 
 def test_unmatched_names_are_untouched():
     client = TestClient(create_app(
-        seed=42,
+        seed=SEED,
         script=[{'match': 'db-01', 'fault': 'http_500', 'times': 2}],
     ))
 

@@ -1,7 +1,7 @@
 import re
 
 from tests.db_reader import read_events, read_jobs, read_meta, read_runs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 ULID_SHAPE = re.compile('^[0-9A-HJKMNP-TV-Z]{26}$')
@@ -27,7 +27,7 @@ def submit_web01(server, tmp_path, extra: list[str] | None = None):
 
 
 def test_single_inline_job_succeeds(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     outcome = submit_web01(server, tmp_path)
 
@@ -39,7 +39,7 @@ def test_single_inline_job_succeeds(fakecloud, tmp_path):
 
 
 def test_created_instance_exists_server_side(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_web01(server, tmp_path)
 
@@ -47,7 +47,7 @@ def test_created_instance_exists_server_side(fakecloud, tmp_path):
 
 
 def test_job_row_records_the_operation_durably(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_web01(server, tmp_path)
 
@@ -61,7 +61,7 @@ def test_job_row_records_the_operation_durably(fakecloud, tmp_path):
 
 
 def test_key_on_server_matches_key_on_disk(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_web01(server, tmp_path)
 
@@ -70,7 +70,7 @@ def test_key_on_server_matches_key_on_disk(fakecloud, tmp_path):
 
 
 def test_meta_pins_schema_and_endpoint(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_web01(server, tmp_path)
 
@@ -80,7 +80,7 @@ def test_meta_pins_schema_and_endpoint(fakecloud, tmp_path):
 
 
 def test_journal_tells_the_whole_story(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_web01(server, tmp_path)
 
@@ -97,7 +97,7 @@ def test_journal_tells_the_whole_story(fakecloud, tmp_path):
 
 
 def test_stderr_narrates_the_run_as_json_events(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     outcome = submit_web01(server, tmp_path)
 
@@ -115,7 +115,7 @@ def test_stderr_narrates_the_run_as_json_events(fakecloud, tmp_path):
 
 
 def test_accepted_event_carries_key_and_hash(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     outcome = submit_web01(server, tmp_path)
 
@@ -128,7 +128,7 @@ def test_accepted_event_carries_key_and_hash(fakecloud, tmp_path):
 
 
 def test_run_row_records_argv_and_exit_code(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     submit_web01(server, tmp_path)
 

@@ -1,5 +1,6 @@
 import os
 from datetime import datetime
+from pathlib import Path
 
 from automation_cli.state.models import Run
 
@@ -9,7 +10,7 @@ _STAT_STARTTIME_FIELD = 21
 def pid_start_of(pid: int) -> str | None:
     """The pid's kernel start tick — a recycled pid can't match it."""
     try:
-        stat = open(f'/proc/{pid}/stat').read()
+        stat = Path(f'/proc/{pid}/stat').read_text()
     except OSError:
         return None
     after_comm = stat.rsplit(')', 1)[-1]

@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from tests.db_reader import read_runs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
 
@@ -27,7 +27,7 @@ def status(tmp_path, server, args):
 
 
 def test_status_answers_from_local_state(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
     outcome = status(tmp_path, server, ['cache-01'])
@@ -38,7 +38,7 @@ def test_status_answers_from_local_state(fakecloud, tmp_path):
 
 
 def test_status_json_is_machine_readable(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
     outcome = status(
@@ -56,7 +56,7 @@ def test_status_json_is_machine_readable(fakecloud, tmp_path):
 
 
 def test_status_never_writes_a_row(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
     runs_before = read_runs(tmp_path / 'state.db')
 
@@ -66,7 +66,7 @@ def test_status_never_writes_a_row(fakecloud, tmp_path):
 
 
 def test_status_works_while_the_service_is_down(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
     endpoint = server.base_url
     server.stop()
@@ -81,7 +81,7 @@ def test_status_works_while_the_service_is_down(fakecloud, tmp_path):
 
 
 def test_unknown_job_is_exit_one(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
     outcome = status(tmp_path, server, ['nosuch-99'])
@@ -90,7 +90,7 @@ def test_unknown_job_is_exit_one(fakecloud, tmp_path):
 
 
 def test_key_and_op_id_select_the_same_operation(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
     by_name = json.loads(
         status(tmp_path, server, ['cache-01', '--output', 'json']).stdout,
@@ -108,7 +108,7 @@ def test_key_and_op_id_select_the_same_operation(fakecloud, tmp_path):
 
 
 def test_history_replays_the_journal(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
     outcome = status(tmp_path, server, ['cache-01', '--history'])
@@ -120,7 +120,7 @@ def test_history_replays_the_journal(fakecloud, tmp_path):
 
 
 def test_verify_reports_agreement_then_drift(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
     agreeing = status(tmp_path, server, ['cache-01', '--verify'])

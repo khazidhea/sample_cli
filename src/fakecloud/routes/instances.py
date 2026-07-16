@@ -11,10 +11,12 @@ from fakecloud.faults.script import FaultRule, FaultScript
 from fakecloud.ratelimit import TokenBucket
 from fakecloud.store import Instance, Store
 
+_CREATED = 201
 _CONFLICT = 409
 _NOT_FOUND = 404
 _REPLAYED = 200
 _BAD_REQUEST = 400
+_RATE_LIMITED = 429
 
 _KNOWN_TYPE_FAMILIES = frozenset((
     'c5', 'c6', 'm5', 'm6', 'r5', 'r6', 't3', 'p4',
@@ -52,7 +54,7 @@ class ServiceParts:
 
 
 def register_routes(app: FastAPI, parts: ServiceParts) -> None:
-    @app.post('/v1/instances', status_code=201)
+    @app.post('/v1/instances', status_code=_CREATED)
     async def create_instance(
         request: CreateRequest,
         idempotency_key: Annotated[str, Header()],
@@ -90,7 +92,7 @@ def _enforce_rate(bucket: TokenBucket | None) -> None:
     wait = bucket.try_take()
     if wait is not None:
         raise HTTPException(
-            status_code=429,
+            status_code=_RATE_LIMITED,
             detail='too fast',
             headers={'Retry-After': str(int(wait))},
         )

@@ -1,5 +1,5 @@
 from tests.db_reader import read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 CACHE = [
@@ -28,7 +28,7 @@ def submit_cache(server, tmp_path):
 
 
 def test_lost_reply_is_recovered_without_resubmit(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=DROP)
+    server = fakecloud(seed=SEED, script=DROP)
 
     outcome = submit_cache(server, tmp_path)
 
@@ -42,7 +42,7 @@ def test_lost_reply_is_recovered_without_resubmit(fakecloud, tmp_path):
 
 
 def test_no_second_create_ever_happens(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=DROP)
+    server = fakecloud(seed=SEED, script=DROP)
 
     outcome = submit_cache(server, tmp_path)
 

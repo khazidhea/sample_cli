@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from fakecloud.app import create_app
+from tests.helpers import SEED
 
 PAYLOAD = {
     'name': 'vault-01',
@@ -20,7 +21,7 @@ def post_instance(client: TestClient, key: str = KEY, **overrides):
 
 
 def test_replay_returns_stored_instance_not_a_new_one():
-    client = TestClient(create_app(seed=42))
+    client = TestClient(create_app(seed=SEED))
 
     first = post_instance(client)
     replay = post_instance(client)
@@ -32,7 +33,7 @@ def test_replay_returns_stored_instance_not_a_new_one():
 
 
 def test_lookup_by_key_finds_created_instance():
-    client = TestClient(create_app(seed=42))
+    client = TestClient(create_app(seed=SEED))
 
     created = post_instance(client)
     found = client.get('/v1/instances', params={'key': KEY})
@@ -43,7 +44,7 @@ def test_lookup_by_key_finds_created_instance():
 
 
 def test_lookup_of_unknown_key_is_404():
-    client = TestClient(create_app(seed=42))
+    client = TestClient(create_app(seed=SEED))
 
     missing = client.get('/v1/instances', params={'key': 'never-used'})
 
@@ -51,7 +52,7 @@ def test_lookup_of_unknown_key_is_404():
 
 
 def test_same_key_with_different_payload_is_terminal_conflict():
-    client = TestClient(create_app(seed=42))
+    client = TestClient(create_app(seed=SEED))
 
     post_instance(client)
     conflict = post_instance(client, type='t3.small')
@@ -60,13 +61,13 @@ def test_same_key_with_different_payload_is_terminal_conflict():
 
 
 def test_replay_does_not_consume_the_names_next_ordinal():
-    client = TestClient(create_app(seed=42))
+    client = TestClient(create_app(seed=SEED))
 
     post_instance(client)
     post_instance(client)
     fresh = post_instance(client, key='another-key')
 
-    reference = TestClient(create_app(seed=42))
+    reference = TestClient(create_app(seed=SEED))
     post_instance(reference, key='first')
     expected = post_instance(reference, key='second')
 

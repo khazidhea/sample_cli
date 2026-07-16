@@ -2,13 +2,14 @@ import json
 
 import pytest
 
+from tests.helpers import SEED
 from tests.proc_harness import spawn_cli
 
 pytestmark = pytest.mark.subprocess
 
 
 def test_real_process_submits_and_exits_zero(fakecloud, tmp_path):
-    server = fakecloud(seed=42)
+    server = fakecloud(seed=SEED)
 
     handle = spawn_cli([
         'submit',

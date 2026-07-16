@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tests.db_reader import read_events, read_jobs
-from tests.helpers import run_cli
+from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
 INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
@@ -27,7 +27,7 @@ def submit_fleet_b(server, tmp_path):
 
 
 def test_unreconcilable_job_is_parked_with_exit_four(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=SCRIPT)
+    server = fakecloud(seed=SEED, script=SCRIPT)
 
     outcome = submit_fleet_b(server, tmp_path)
 
@@ -49,7 +49,7 @@ def test_reconcile_tries_are_journaled_but_never_counted(
     fakecloud,
     tmp_path,
 ):
-    server = fakecloud(seed=42, script=SCRIPT)
+    server = fakecloud(seed=SEED, script=SCRIPT)
 
     outcome = submit_fleet_b(server, tmp_path)
 
@@ -71,7 +71,7 @@ def test_reconcile_tries_are_journaled_but_never_counted(
 
 
 def test_scoped_resume_settles_the_parked_job(fakecloud, tmp_path):
-    server = fakecloud(seed=42, script=SCRIPT)
+    server = fakecloud(seed=SEED, script=SCRIPT)
     submit_fleet_b(server, tmp_path)
 
     outcome = run_cli([
