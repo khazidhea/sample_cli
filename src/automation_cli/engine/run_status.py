@@ -32,8 +32,8 @@ async def run_status(opts: StatusOpts) -> int:
 async def _report(sessions, opts: StatusOpts) -> int:
     if opts.attention:
         return await _report_attention(sessions, opts)
-    rows = await queries.find_operations(sessions, opts.selector or '')
-    if not rows:
+    rows = await _select_rows(sessions, opts.selector)
+    if opts.selector is not None and not rows:
         typer.echo(f'error: unknown job {opts.selector}', err=True)
         return _ALARM_EXIT
     if opts.history:
@@ -44,6 +44,13 @@ async def _report(sessions, opts: StatusOpts) -> int:
         return await _verify_all(opts, rows)
     status_view.print_rows(rows, opts.common.output)
     return 0
+
+
+async def _select_rows(sessions, selector: str | None) -> list[Job]:
+    """A selector addresses operations by identity; none lists them all."""
+    if selector is None:
+        return await queries.all_operations(sessions)
+    return await queries.find_operations(sessions, selector)
 
 
 async def _report_attention(sessions, opts: StatusOpts) -> int:

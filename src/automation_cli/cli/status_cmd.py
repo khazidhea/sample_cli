@@ -8,7 +8,7 @@ from automation_cli.cli.options import DEFAULT_STATE_FILE, GlobalOpts, StatusOpt
 from automation_cli.cli.submit_cmd import EndpointFlag, OutputFlag, StateFileFlag
 from automation_cli.engine.run_status import run_status
 
-_JOB_HELP = 'Select by name, payload hash, key, or op id.'
+_JOB_HELP = 'Select by name, payload hash, key, or op id; omitted, every operation is listed.'
 JobArg = Annotated[
     str | None,
     typer.Argument(metavar='[job]', help=_JOB_HELP),

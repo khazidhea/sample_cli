@@ -273,7 +273,7 @@
     </div>
     <div class="card">
       <h3><span class="mono">automation-cli status [job]</span> — read state; never writes a row, not even in <code>runs</code> (opened read-only)</h3>
-      <p><code>[job]</code> selects by name, payload hash, key, or op id. A name (S7) or a <code>--force</code>-repeated hash (S3) can match several operations; those list them all, newest first. Key and op id always address exactly one.</p>
+      <p><code>[job]</code> selects by name, payload hash, key, or op id. A name (S7) or a <code>--force</code>-repeated hash (S3) can match several operations; those list them all, newest first. Key and op id always address exactly one. Omitted, every operation is listed.</p>
       <div class="tablewrap"><table>
         <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
         <tr><td><code>--attention</code></td><td class="num">off</td><td>show only failed · ambiguous · stale in_flight · orphaned pending (S17)</td></tr>

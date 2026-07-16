@@ -75,6 +75,27 @@ def test_status_works_while_the_service_is_down(fakecloud, tmp_path):
     assert outcome.exit_code == 0
 
 
+def test_bare_status_lists_every_operation(fakecloud, tmp_path):
+    server = fakecloud(seed=SEED)
+    submit_batch(server, tmp_path)
+
+    outcome = status(tmp_path, server, [])
+
+    assert outcome.exit_code == 0
+    for name in ('cache-01', 'web-01', 'db-01'):
+        assert name in outcome.stdout
+
+
+def test_bare_status_json_lists_every_operation(fakecloud, tmp_path):
+    server = fakecloud(seed=SEED)
+    submit_batch(server, tmp_path)
+
+    outcome = status(tmp_path, server, ['--output', 'json'])
+
+    rows = json.loads(outcome.stdout)
+    assert {row['job'] for row in rows} == {'cache-01', 'web-01', 'db-01'}
+
+
 def test_unknown_job_is_exit_one(fakecloud, tmp_path):
     server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)

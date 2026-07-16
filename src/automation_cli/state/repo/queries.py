@@ -9,6 +9,7 @@ from automation_cli.state.models import LIVE_JOBS, Event, Job, Run
 _ALARMING = ('failed', 'ambiguous')
 _MAYBE_ORPHANED = ('in_flight', 'pending')
 _SELECTOR_COLUMNS = (Job.name, Job.hash, Job.key, Job.op_id)
+_NEWEST_FIRST = (Job.updated_at.desc(), Job.op_id.desc())
 
 
 async def find_operations(sessions: Sessions, selector: str) -> list[Job]:
@@ -18,10 +19,16 @@ async def find_operations(sessions: Sessions, selector: str) -> list[Job]:
     first; key and op id always address exactly one.
     """
     matches = or_(*[column == selector for column in _SELECTOR_COLUMNS])
-    newest_first = (Job.updated_at.desc(), Job.op_id.desc())
-    by_identity = select(Job).where(matches).order_by(*newest_first)
+    by_identity = select(Job).where(matches).order_by(*_NEWEST_FIRST)
     async with sessions() as session:
         rows = await session.scalars(by_identity)
+        return list(rows)
+
+
+async def all_operations(sessions: Sessions) -> list[Job]:
+    """Every operation, newest first — the unscoped `status` listing."""
+    async with sessions() as session:
+        rows = await session.scalars(select(Job).order_by(*_NEWEST_FIRST))
         return list(rows)
 
 

@@ -44,6 +44,7 @@ uv run automation-cli submit --name web-01 --type c5.large \
 uv run automation-cli submit --input tests/fixtures/jobs/instances.jsonl
 
 # read state back (pure local read; works while the service is down)
+uv run automation-cli status                      # no selector: every operation
 uv run automation-cli status web-01
 uv run automation-cli status web-01 --history
 uv run automation-cli status web-01 --verify      # one GET, reports drift
