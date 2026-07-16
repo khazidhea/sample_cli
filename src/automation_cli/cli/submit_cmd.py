@@ -10,7 +10,7 @@ from automation_cli.cli import units, validate
 from automation_cli.cli.options import DEFAULT_STATE_FILE, GlobalOpts, SubmitOpts, TuningOpts
 from automation_cli.core import exit_codes
 from automation_cli.engine.run_submit import run_submit
-from automation_cli.render.summary_out import emit_summary
+from automation_cli.render.summary_out import emit_report
 
 EndpointFlag = Annotated[str, typer.Option('--endpoint', envvar='AUTOMATION_ENDPOINT', help='Service URL.')]
 StateFileFlag = Annotated[Path, typer.Option('--state-file', help='SQLite state file, created on first run.')]
@@ -81,9 +81,9 @@ def submit(
     )
     flags = dataclasses.asdict(opts)
     argv = json.dumps({'command': 'submit', 'flags': flags}, default=str)
-    summary = asyncio.run(run_submit(opts, argv))
-    emit_summary(summary, output)
-    raise typer.Exit(exit_codes.resolve(summary))
+    report = asyncio.run(run_submit(opts, argv))
+    emit_report(report, output)
+    raise typer.Exit(exit_codes.resolve(report.summary))
 
 
 def parse_tuning(

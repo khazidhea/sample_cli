@@ -26,7 +26,7 @@ from automation_cli.cli.submit_cmd import (
 from automation_cli.core import exit_codes
 from automation_cli.core.hashing import payload_hash
 from automation_cli.engine.run_resume import run_resume
-from automation_cli.render.summary_out import emit_summary
+from automation_cli.render.summary_out import emit_report
 
 
 def resume(
@@ -66,6 +66,6 @@ def resume(
     )
     flags = dataclasses.asdict(opts)
     argv = json.dumps({'command': 'resume', 'flags': flags}, default=str)
-    summary = asyncio.run(run_resume(opts, argv))
-    emit_summary(summary, output)
-    raise typer.Exit(exit_codes.resolve(summary))
+    report = asyncio.run(run_resume(opts, argv))
+    emit_report(report, output)
+    raise typer.Exit(exit_codes.resolve(report.summary))

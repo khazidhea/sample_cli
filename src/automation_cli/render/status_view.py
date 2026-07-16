@@ -2,6 +2,7 @@ import json
 
 import typer
 
+from automation_cli.render import paint
 from automation_cli.state.models import Event, Job
 
 
@@ -23,8 +24,9 @@ def print_rows(rows: list[Job], output: str) -> None:
         rendered = payload[0] if len(payload) == 1 else payload
         typer.echo(json.dumps(rendered))
         return
+    painted = paint.stdout_wants_color()
     for job in rows:
-        typer.echo(_text_line(job))
+        typer.echo(_text_line(job, painted=painted))
 
 
 _NEXT_MOVES = (
@@ -40,12 +42,21 @@ def print_attention(rows: list[Job], output: str) -> None:
         payload = [{**row_as_dict(job), 'reason': job.reason} for job in rows]
         typer.echo(json.dumps(payload))
         return
-    typer.echo(f'NEEDS ATTENTION ({len(rows)} jobs)')
+    painted = paint.stdout_wants_color()
+    header = f'NEEDS ATTENTION ({len(rows)} jobs)'
+    typer.echo(paint.tint_when(painted, header, 'bold'))
     for job in rows:
-        reason = job.reason or job.status
-        move = _next_move(job)
-        line = f'{job.name}  {job.status}  {reason}  att {job.attempts}  → {move}'
-        typer.echo(line)
+        typer.echo(_attention_line(job, painted))
+
+
+def _attention_line(job: Job, painted: bool) -> str:
+    reason = job.reason or job.status
+    tone = paint.STATUS_TONES.get(job.status, 'bold')
+    glyph = paint.STATUS_GLYPHS.get(job.status, '·')
+    name = paint.tint_when(painted, f'{glyph} {job.name}', tone)
+    status = paint.tint_when(painted, job.status, tone)
+    move = paint.tint_when(painted, f'→ {_next_move(job)}', 'dim')
+    return f'{name}  {status}  {reason}  att {job.attempts}  {move}'
 
 
 def _next_move(job: Job) -> str:
@@ -56,19 +67,20 @@ def _next_move(job: Job) -> str:
 
 
 def print_history(events: list[Event]) -> None:
+    painted = paint.stdout_wants_color()
     for event in events:
         arrow = _arrow(event.from_status, event.to_status)
-        typer.echo(f'{event.ts}  {event.run_id}  {event.event}  {arrow}')
+        line = f'{event.ts}  {event.run_id}  {event.event}  {arrow}'
+        typer.echo(paint.tint_when(painted, line, 'dim'))
 
 
-def _text_line(job: Job) -> str:
+def _text_line(job: Job, painted: bool) -> str:
     marker = '' if job.superseded_by is None else ' (superseded)'
     instance = job.instance_id or '—'
-    return (
-        f'{job.name}  {job.status}   attempts {job.attempts} · '
-        f'{instance} · key {job.key} · '
-        f'updated {job.updated_at}{marker}'
-    )
+    tail = f'attempts {job.attempts} · {instance} · key {job.key} · updated {job.updated_at}{marker}'
+    tone = paint.STATUS_TONES.get(job.status, 'bold')
+    head = paint.tint_when(painted, f'{job.name}  {job.status}', tone)
+    return f'{head}   {tail}'
 
 
 def _arrow(from_status: str | None, to_status: str | None) -> str:

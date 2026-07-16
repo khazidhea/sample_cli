@@ -2,7 +2,7 @@ import asyncio
 
 from automation_cli.cli.options import ResumeOpts
 from automation_cli.core import status
-from automation_cli.engine import lifecycle, planner, reconcile
+from automation_cli.engine import lifecycle, planner, reconcile, report
 from automation_cli.engine.drain import DrainController
 from automation_cli.engine.pool import submit_pool
 from automation_cli.engine.runtime import RunContext
@@ -11,13 +11,13 @@ from automation_cli.state import tx
 from automation_cli.state.repo import queries
 
 
-async def run_resume(opts: ResumeOpts, argv: str) -> dict[str, int]:
+async def run_resume(opts: ResumeOpts, argv: str) -> report.RunReport:
     """Finish what a previous run left: reconcile first, then submit."""
     async with lifecycle.open_run(opts.common, opts.tuning, argv) as context:
         return await _resume_to_completion(context, opts)
 
 
-async def _resume_to_completion(context: RunContext, opts: ResumeOpts) -> dict[str, int]:
+async def _resume_to_completion(context: RunContext, opts: ResumeOpts) -> report.RunReport:
     plan = await planner.collect(
         context.sessions,
         context.clock.now(),
@@ -32,7 +32,9 @@ async def _resume_to_completion(context: RunContext, opts: ResumeOpts) -> dict[s
         in_flight_stale=len(plan.stale_in_flight),
     )
     counts = await _work_through(context, opts, plan)
-    return await lifecycle.seal_run(context, counts)
+    summary = await lifecycle.seal_run(context, counts)
+    driven = [*plan.pending, *plan.ambiguous]
+    return await report.collect(context.sessions, summary, driven)
 
 
 async def _work_through(context: RunContext, opts: ResumeOpts, plan: planner.ResumePlan) -> dict[str, int]:

@@ -7,7 +7,7 @@ import typer
 
 from automation_cli.cli.options import StatusOpts
 from automation_cli.net import api
-from automation_cli.render import status_view
+from automation_cli.render import paint, status_view
 from automation_cli.state import guard
 from automation_cli.state.engine import EngineLease, sessions_for
 from automation_cli.state.models import Job
@@ -67,17 +67,29 @@ def _utc_now() -> datetime:
 
 async def _verify_all(opts: StatusOpts, rows: list[Job]) -> int:
     async with niquests.AsyncSession() as http:
-        checks = [_server_agrees(http, opts.common.endpoint, job) for job in rows]
-        agreements = await asyncio.gather(*checks)
-    for job, agrees in zip(rows, agreements, strict=True):
-        verdict = 'matches ✓' if agrees else 'drift ✗'
-        typer.echo(f'{job.name}  {job.status}   server: {verdict}')
-    return 0 if all(agreements) else _ALARM_EXIT
+        checks = [_server_view(http, opts.common.endpoint, job) for job in rows]
+        views = await asyncio.gather(*checks)
+    painted = paint.stdout_wants_color()
+    for job, view in zip(rows, views, strict=True):
+        typer.echo(_verify_line(job, view, painted))
+    return 0 if all(agrees for _, agrees in views) else _ALARM_EXIT
 
 
-async def _server_agrees(http: niquests.AsyncSession, endpoint: str, job: Job) -> bool:
-    """One GET by idempotency key; report agreement, never 'fix'."""
+def _verify_line(job: Job, view: tuple[str, bool], painted: bool) -> str:
+    server_state, agrees = view
+    verdict, tone = (f'{server_state} ✓ matches', 'ok') if agrees else (f'{server_state} ✗ drift', 'err')
+    head_tone = paint.STATUS_TONES.get(job.status, 'bold')
+    head = paint.tint_when(painted, f'{job.name}  {job.status}', head_tone)
+    server = paint.tint_when(painted, verdict, tone)
+    instance = job.instance_id or '—'
+    return f'{head}   attempts {job.attempts} · {instance} · server: {server}'
+
+
+async def _server_view(http: niquests.AsyncSession, endpoint: str, job: Job) -> tuple[str, bool]:
+    """One GET by idempotency key; report the server's word, never 'fix'."""
     reply = await api.lookup_by_key(http, endpoint, job.key, request_timeout=_LOOKUP_TIMEOUT)
-    if reply.status != HTTPStatus.OK:
-        return False
-    return reply.body.get('instance_id') == job.instance_id
+    if reply.status == HTTPStatus.OK:
+        agrees = reply.body.get('instance_id') == job.instance_id
+        return reply.body.get('state', 'found'), agrees
+    missing = reply.status == HTTPStatus.NOT_FOUND
+    return 'not_found' if missing else 'unavailable', False

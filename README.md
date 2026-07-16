@@ -56,7 +56,10 @@ uv run automation-cli resume
 
 Machine-readable JSON events go to stderr (`--log-file` redirects);
 the command's result goes to stdout (`--output json` for scripts).
-Every flag has a default — see `--help` on each subcommand.
+On a TTY the output is colorized for reading — the JSON underneath
+is byte-identical to what a pipe receives, and `NO_COLOR=1` turns
+paint off entirely. Every flag has a default — see `--help` on each
+subcommand.
 
 fakecloud's failure dials: `--fail-rate`, `--drop-after-create`,
 `--fail-after-create` (seeded probabilities for soak testing),

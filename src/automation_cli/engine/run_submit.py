@@ -4,7 +4,7 @@ from automation_cli.cli.options import SubmitOpts
 from automation_cli.core import status
 from automation_cli.core.canonical import canonical_bytes
 from automation_cli.core.hashing import payload_hash
-from automation_cli.engine import dedup, lifecycle
+from automation_cli.engine import dedup, lifecycle, report
 from automation_cli.engine.drain import DrainController
 from automation_cli.engine.pool import submit_pool
 from automation_cli.engine.runtime import RunContext
@@ -14,13 +14,13 @@ from automation_cli.state.models import Job
 from automation_cli.state.repo import jobs as jobs_repo
 
 
-async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
-    """Submit the run's jobs; return the summary counters."""
+async def run_submit(opts: SubmitOpts, argv: str) -> report.RunReport:
+    """Submit the run's jobs; return the counters plus the names."""
     async with lifecycle.open_run(opts.common, opts.tuning, argv) as context:
         return await _run_to_completion(context, opts)
 
 
-async def _run_to_completion(context: RunContext, opts: SubmitOpts) -> dict[str, int]:
+async def _run_to_completion(context: RunContext, opts: SubmitOpts) -> report.RunReport:
     controller = DrainController(context.stream, opts.tuning.drain_grace)
     controller.install()
     plan = await dedup.decide(context.sessions, opts.jobs, opts.force)
@@ -28,7 +28,9 @@ async def _run_to_completion(context: RunContext, opts: SubmitOpts) -> dict[str,
     jobs = await _collect_jobs(context, plan)
     counts = await submit_pool(context, jobs, opts.tuning, controller)
     controller.uninstall()
-    return await lifecycle.seal_run(context, counts, skipped=len(plan.skips))
+    summary = await lifecycle.seal_run(context, counts, skipped=len(plan.skips))
+    skipped_names = tuple(skip.name for skip in plan.skips)
+    return await report.collect(context.sessions, summary, jobs, skips=skipped_names)
 
 
 def _narrate_skips(context: RunContext, plan: dedup.DedupPlan) -> None:

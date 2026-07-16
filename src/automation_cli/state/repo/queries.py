@@ -32,6 +32,14 @@ async def all_operations(sessions: Sessions) -> list[Job]:
         return list(rows)
 
 
+async def by_op_ids(sessions: Sessions, op_ids: list[str]) -> list[Job]:
+    """Final rows for the operations a run drove, input order kept."""
+    query = select(Job).where(Job.op_id.in_(op_ids))
+    async with sessions() as session:
+        rows = {job.op_id: job for job in await session.scalars(query)}
+    return [rows[op_id] for op_id in op_ids if op_id in rows]
+
+
 async def attention_rows(sessions: Sessions, now: datetime, stale_after: float) -> list[Job]:
     """Everything that won't fix itself: failed, ambiguous, stale
     in_flight, orphaned pending. Healthy rows and superseded
