@@ -9,11 +9,7 @@ from automation_cli.engine import dedup, lifecycle
 from automation_cli.engine.attempt import AttemptPolicy
 from automation_cli.engine.drain import DrainController
 from automation_cli.engine.pool import submit_pool
-from automation_cli.engine.runtime import (
-    ContainerLease,
-    RunContext,
-    make_context,
-)
+from automation_cli.engine.runtime import RunContext, open_context
 from automation_cli.obs import vocab
 from automation_cli.state import guard, tx
 from automation_cli.state.models import Job
@@ -28,8 +24,7 @@ async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
         opts.common.state_file,
         opts.common.endpoint,
     )
-    async with ContainerLease(opts.common) as container:
-        context = await make_context(container, opts.common.endpoint)
+    async with open_context(opts.common) as context:
         context.limiter = AimdLimiter(clock=context.clock, rate=opts.rate)
         return await _run_to_completion(context, opts, argv)
 
