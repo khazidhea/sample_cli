@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
+from typing import cast
 
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from automation_cli.state.engine import Sessions
@@ -33,7 +34,10 @@ async def apply(sessions: Sessions, change: Change) -> int:
     journals nothing — the loser learns from the return value.
     """
     async with sessions() as session, session.begin():
-        landed = await session.execute(_statement_for(change))
+        landed = cast(
+            CursorResult,
+            await session.execute(_statement_for(change)),
+        )
         rowcount = landed.rowcount
         if rowcount == 0:
             return 0

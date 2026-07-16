@@ -3,6 +3,7 @@ from pathlib import Path
 
 import typer
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from automation_cli.core.endpoint import normalize
 from automation_cli.state.engine import EngineLease, sessions_for
@@ -21,9 +22,7 @@ async def ensure_endpoint_matches(state_file: Path, endpoint: str) -> None:
     file_exists = await asyncio.to_thread(state_file.exists)
     if not file_exists:
         return
-    async with EngineLease(state_file, read_only=True) as engine:
-        async with sessions_for(engine)() as session:
-            meta = await session.scalar(select(Meta))
+    meta = await _read_meta(state_file)
     if meta is None:
         return
     if meta.endpoint != normalize(endpoint):
@@ -34,3 +33,13 @@ async def ensure_endpoint_matches(state_file: Path, endpoint: str) -> None:
             err=True,
         )
         raise typer.Exit(_USAGE_EXIT)
+
+
+async def _read_meta(state_file: Path) -> Meta | None:
+    """A concurrent first run may still be mid-DDL: no meta yet."""
+    async with EngineLease(state_file, read_only=True) as engine:
+        async with sessions_for(engine)() as session:
+            try:
+                return await session.scalar(select(Meta))
+            except OperationalError:
+                return None

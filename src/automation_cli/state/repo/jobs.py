@@ -1,4 +1,6 @@
-from sqlalchemy import select, text, update
+from typing import cast
+
+from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +33,10 @@ async def register_batch(
         queue = list(jobs)
         while queue:
             job = queue.pop(0)
-            landed = await session.execute(_racing_insert(job))
+            landed = cast(
+                CursorResult,
+                await session.execute(_racing_insert(job)),
+            )
             if landed.rowcount:
                 inserted.append(job)
                 session.add(Event(
