@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
-from sqlalchemy import update
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from automation_cli.state.engine import Sessions
 from automation_cli.state.models import Event, Job
@@ -19,6 +20,7 @@ class Change:
     detail: str | None = None
     fields: dict = field(default_factory=dict)
     count_attempt: bool = False
+    supersede_failed_of: str | None = None
 
 
 async def apply(sessions: Sessions, change: Change) -> None:
@@ -38,6 +40,36 @@ async def apply(sessions: Sessions, change: Change) -> None:
             .where(Job.op_id == change.op_id)
             .values(**_snapshot_values(change)),
         )
+        if change.supersede_failed_of is not None:
+            await _supersede_failed_generations(session, change)
+
+
+async def _supersede_failed_generations(
+    session: AsyncSession,
+    change: Change,
+) -> None:
+    """Retire every live failed op carrying the same name.
+
+    The name is the logical-job identity: when some version of the
+    job finally works, all its dead ends stop alarming at once.
+    """
+    dead_ends = await session.scalars(
+        select(Job)
+        .where(Job.name == change.supersede_failed_of)
+        .where(Job.status == 'failed')
+        .where(Job.superseded_by.is_(None))
+        .where(Job.op_id != change.op_id),
+    )
+    for old in dead_ends:
+        old.superseded_by = change.op_id
+        old.updated_at = change.ts
+        session.add(Event(
+            run_id=change.run_id,
+            op_id=old.op_id,
+            ts=change.ts,
+            event='job.superseded',
+            detail=f'superseded by {change.op_id} on success',
+        ))
 
 
 def _snapshot_values(change: Change) -> dict:

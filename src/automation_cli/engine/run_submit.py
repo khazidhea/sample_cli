@@ -223,6 +223,7 @@ async def _record_success(
         ts=context.now(),
         detail=json.dumps({'http_status': status}),
         fields={'instance_id': body.get('instance_id')},
+        supersede_failed_of=job.name,
     ))
 
 
