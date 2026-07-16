@@ -1,18 +1,24 @@
 import niquests
 
+from automation_cli.net import api
 from automation_cli.state.models import Job
 
 _FOUND = 200
+_LOOKUP_TIMEOUT = 10.0
 
 
-async def server_agrees(endpoint: str, job: Job) -> bool:
+async def server_agrees(
+    http: niquests.AsyncSession,
+    endpoint: str,
+    job: Job,
+) -> bool:
     """One GET by idempotency key; report agreement, never 'fix'."""
-    async with niquests.AsyncSession() as session:
-        response = await session.get(
-            f'{endpoint}/v1/instances',
-            params={'key': job.key},
-        )
-    if response.status_code != _FOUND:
+    reply = await api.lookup_by_key(
+        http,
+        endpoint,
+        job.key,
+        request_timeout=_LOOKUP_TIMEOUT,
+    )
+    if reply.status != _FOUND:
         return False
-    body = response.json()
-    return body.get('instance_id') == job.instance_id
+    return reply.body.get('instance_id') == job.instance_id

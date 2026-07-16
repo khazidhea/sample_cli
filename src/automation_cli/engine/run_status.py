@@ -1,6 +1,7 @@
 import asyncio
 from datetime import UTC, datetime
 
+import niquests
 import typer
 
 from automation_cli.cli.options import StatusOpts
@@ -66,10 +67,11 @@ def _utc_now() -> datetime:
 
 
 async def _verify_all(opts: StatusOpts, rows: list[Job]) -> int:
-    agreements = await asyncio.gather(*[
-        verify.server_agrees(opts.common.endpoint, job)
-        for job in rows
-    ])
+    async with niquests.AsyncSession() as http:
+        agreements = await asyncio.gather(*[
+            verify.server_agrees(http, opts.common.endpoint, job)
+            for job in rows
+        ])
     for job, agrees in zip(rows, agreements, strict=True):
         verdict = 'matches ✓' if agrees else 'drift ✗'
         typer.echo(f'{job.name}  {job.status}   server: {verdict}')
