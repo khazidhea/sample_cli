@@ -9,8 +9,8 @@ def fakecloud():
     """Factory for live fakecloud servers on OS-assigned ports."""
     started: list[ServerHandle] = []
 
-    def factory(**app_kwargs) -> ServerHandle:
-        handle = start_server(create_app(**app_kwargs))
+    def factory(port: int = 0, **app_kwargs) -> ServerHandle:
+        handle = start_server(create_app(**app_kwargs), port=port)
         started.append(handle)
         return handle
 

@@ -25,11 +25,11 @@ class ServerHandle:
             raise RuntimeError('fakecloud server thread refused to stop')
 
 
-def start_server(app: FastAPI) -> ServerHandle:
+def start_server(app: FastAPI, port: int = 0) -> ServerHandle:
     config = uvicorn.Config(
         app,
         host='127.0.0.1',
-        port=0,
+        port=port,
         log_level='warning',
     )
     server = uvicorn.Server(config)

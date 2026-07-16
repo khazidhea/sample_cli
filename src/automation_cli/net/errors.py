@@ -28,9 +28,26 @@ def map_exception(network_error: Exception) -> TransportFailure:
     return TransportFailure.RESET
 
 
+_NEVER_CONNECTED_MARKS = (
+    'refused',
+    'errno 111',
+    'failed to establish a new connection',
+    'name or service not known',
+)
+
+
 def _looks_refused(network_error: Exception) -> bool:
+    """True when the connection was never established at all.
+
+    urllib3 wraps the refusal in a NewConnectionError whose text
+    names the cause; no connection means nothing was sent, so the
+    failure is safely retryable.
+    """
     is_connection_error = isinstance(
         network_error,
         niquests.exceptions.ConnectionError,
     )
-    return is_connection_error and 'refused' in repr(network_error).lower()
+    if not is_connection_error:
+        return False
+    text = repr(network_error).lower()
+    return any(mark in text for mark in _NEVER_CONNECTED_MARKS)

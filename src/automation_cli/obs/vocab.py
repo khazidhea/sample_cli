@@ -15,6 +15,7 @@ ATTEMPT_FAILED = 'attempt.failed'
 ATTEMPT_REJECTED = 'attempt.rejected'
 ATTEMPT_TIMEOUT = 'attempt.timeout'
 BUDGET_EXHAUSTED = 'budget.exhausted'
+RETRY_MATCHED = 'retry.matched'
 
 # Narration (stderr, may evolve)
 NARRATE_BATCH_ACCEPTED = 'batch.accepted'
@@ -27,3 +28,4 @@ NARRATE_HTTP_ERROR = 'http.error'
 NARRATE_RETRY_BACKOFF = 'retry.backoff'
 NARRATE_RATELIMIT_PAUSE = 'ratelimit.pause'
 NARRATE_RATELIMIT_ADAPT = 'ratelimit.adapt'
+NARRATE_RETRY_MATCHED = RETRY_MATCHED

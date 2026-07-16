@@ -21,6 +21,7 @@ class DedupPlan:
     to_submit: list[dict] = field(default_factory=list)
     skips: list[Skip] = field(default_factory=list)
     supersedes: dict[str, str] = field(default_factory=dict)
+    retries: list[Job] = field(default_factory=list)
 
 
 async def decide(
@@ -56,14 +57,17 @@ def _decide_one(
         if row is not None:
             plan.supersedes[digest] = row.op_id
         return
-    if row is not None and row.status == 'succeeded':
+    if row is None:
+        plan.to_submit.append(payload)
+        return
+    if row.status == 'succeeded':
         plan.skips.append(Skip(
             name=row.name,
             hash=digest,
             instance_id=row.instance_id,
         ))
         return
-    plan.to_submit.append(payload)
+    plan.retries.append(row)
 
 
 async def _live_rows(

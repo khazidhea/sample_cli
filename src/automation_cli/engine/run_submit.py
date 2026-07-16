@@ -14,7 +14,7 @@ from automation_cli.engine.runtime import (
     make_context,
 )
 from automation_cli.obs import vocab
-from automation_cli.state import guard, schema
+from automation_cli.state import guard, schema, tx
 from automation_cli.state.models import Job, Run
 from automation_cli.state.repo import jobs as jobs_repo
 from automation_cli.state.repo import runs as runs_repo
@@ -42,7 +42,7 @@ async def _run_to_completion(
     plan = await dedup.decide(context.sessions, opts.jobs, opts.force)
     _narrate_skips(context, plan)
     summary['skipped'] = len(plan.skips)
-    jobs = await _register_all(context, plan)
+    jobs = await _collect_jobs(context, plan)
     outcomes = await _submit_all(context, jobs, opts)
     for outcome in outcomes:
         summary[outcome] += 1
@@ -114,6 +114,49 @@ async def _register_all(
             status='pending',
         )
     return jobs
+
+
+async def _collect_jobs(
+    context: RunContext,
+    plan: dedup.DedupPlan,
+) -> list[Job]:
+    registered = await _register_all(context, plan)
+    return registered + await _reopen_retries(context, plan.retries)
+
+
+async def _reopen_retries(
+    context: RunContext,
+    retries: list[Job],
+) -> list[Job]:
+    """Reopen matched failed rows: retry.matched, same key.
+
+    Rows still pending just continue; dedup shields only success.
+    """
+    failed_rows = [job for job in retries if job.status == 'failed']
+    for job in failed_rows:
+        context.stream.emit(
+            vocab.NARRATE_RETRY_MATCHED,
+            job=job.name,
+            op_id=job.op_id,
+            key=job.key,
+            prior_attempts=job.attempts,
+            note='payload matches failed row — retrying',
+        )
+    await asyncio.gather(*[
+        tx.apply(context.sessions, tx.Change(
+            run_id=context.run_id,
+            op_id=row.op_id,
+            event=vocab.RETRY_MATCHED,
+            from_status='failed',
+            to_status='pending',
+            ts=context.now(),
+            fields={'reason': None},
+        ))
+        for row in failed_rows
+    ])
+    for reopened in failed_rows:
+        reopened.status = 'pending'
+    return retries
 
 
 async def _submit_all(
