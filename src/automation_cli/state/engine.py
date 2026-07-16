@@ -16,12 +16,14 @@ Sessions = async_sessionmaker[AsyncSession]
 
 @dataclass
 class EngineLease:
-    """Async context manager owning a rw engine's lifecycle."""
+    """Async context manager owning an engine's lifecycle."""
 
     state_file: Path
+    read_only: bool = False
 
     async def __aenter__(self) -> AsyncEngine:
-        self.engine = open_rw(self.state_file)
+        opener = open_ro if self.read_only else open_rw
+        self.engine = opener(self.state_file)
         return self.engine
 
     async def __aexit__(self, *exc_info) -> None:
@@ -34,6 +36,16 @@ def open_rw(state_file: Path) -> AsyncEngine:
     event.listens_for(engine.sync_engine, 'connect')(_configure)
     event.listens_for(engine.sync_engine, 'begin')(_begin_immediate)
     return engine
+
+
+def open_ro(state_file: Path) -> AsyncEngine:
+    """Open the state file physically read-only: mode=ro URI.
+
+    Reads leave no trace — this engine cannot write, which proves
+    the contract instead of promising it.
+    """
+    uri = f'sqlite+aiosqlite:///file:{state_file}?mode=ro&uri=true'
+    return create_async_engine(uri)
 
 
 def sessions_for(engine: AsyncEngine) -> Sessions:

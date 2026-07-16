@@ -50,6 +50,27 @@ def test_no_job_at_all_is_a_usage_error(tmp_path):
     assert_rejected_without_a_trace(outcome, tmp_path)
 
 
+def test_endpoint_mismatch_is_refused_without_writes(
+    fakecloud,
+    tmp_path,
+):
+    server = fakecloud(seed=42)
+    first = submit(
+        [*INLINE, '--endpoint', server.base_url, '--output', 'json'],
+        tmp_path,
+    )
+    assert first.exit_code == 0
+    before = (tmp_path / 'state.db').read_bytes()
+
+    mismatched = submit(
+        [*INLINE, '--endpoint', 'http://localhost:9999'],
+        tmp_path,
+    )
+
+    assert mismatched.exit_code == 2
+    assert (tmp_path / 'state.db').read_bytes() == before
+
+
 def test_broken_file_is_rejected_whole_with_line_numbers(tmp_path):
     valid = {
         'name': 'web-01',

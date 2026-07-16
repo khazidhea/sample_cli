@@ -6,6 +6,7 @@ import niquests
 
 from automation_cli.cli.options import SubmitOpts
 from automation_cli.core.canonical import canonical_bytes
+from automation_cli.core.endpoint import normalize
 from automation_cli.core.hashing import payload_hash
 from automation_cli.engine.runtime import (
     ContainerLease,
@@ -13,7 +14,7 @@ from automation_cli.engine.runtime import (
     make_context,
 )
 from automation_cli.obs import vocab
-from automation_cli.state import schema, tx
+from automation_cli.state import guard, schema, tx
 from automation_cli.state.models import Job, Run
 from automation_cli.state.repo import jobs as jobs_repo
 from automation_cli.state.repo import runs as runs_repo
@@ -24,6 +25,10 @@ _CREATED = 201
 async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
     """Submit the run's jobs; return the summary counters."""
     summary = {'succeeded': 0, 'skipped': 0, 'failed': 0}
+    await guard.ensure_endpoint_matches(
+        opts.common.state_file,
+        opts.common.endpoint,
+    )
     async with ContainerLease(opts.common) as container:
         context = await make_context(container, opts.common.endpoint)
         await _start_run(context, opts, argv)
@@ -45,7 +50,7 @@ async def _start_run(context: RunContext, opts: SubmitOpts, argv: str):
     await schema.ensure(
         context.engine,
         context.sessions,
-        opts.common.endpoint,
+        normalize(opts.common.endpoint),
         now,
     )
     context.run_id = context.mint_id('r')
