@@ -1,0 +1,10 @@
+{"name":"node-01","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-02","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-03","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-04","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-05","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-06","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-07","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-08","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-09","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
+{"name":"node-10","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}
