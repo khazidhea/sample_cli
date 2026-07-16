@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import FastAPI, Header, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from fakecloud.faults import behaviors
@@ -42,10 +42,14 @@ def register_routes(
         request: CreateRequest,
         idempotency_key: Annotated[str, Header()],
         response: Response,
+        raw_request: Request,
     ) -> dict[str, str | bool]:
         _enforce_rate(bucket)
-        behaviors.apply_pre_create(script.next_fault(request.name))
-        return _create(store, request, idempotency_key, response)
+        rule = script.next_fault(request.name)
+        await behaviors.before_create(rule)
+        body = _create(store, request, idempotency_key, response)
+        await behaviors.after_create(rule, raw_request.scope)
+        return body
 
     @app.get('/v1/instances')
     async def lookup_instance(key: str) -> dict[str, str | bool]:

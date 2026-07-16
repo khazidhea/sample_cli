@@ -31,6 +31,7 @@ def start_server(app: FastAPI, port: int = 0) -> ServerHandle:
         host='127.0.0.1',
         port=port,
         log_level='warning',
+        timeout_graceful_shutdown=0,
     )
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)

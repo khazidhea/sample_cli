@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from fakecloud.dropper import ConnectionDropper
 from fakecloud.faults.script import FaultScript
 from fakecloud.ratelimit import TokenBucket
 from fakecloud.routes.instances import register_routes
@@ -16,6 +17,7 @@ def create_app(
     app.state.store = store
     app.state.requests_seen = 0
     _install_request_counter(app)
+    app.add_middleware(ConnectionDropper)
     bucket = TokenBucket(rate_limit) if rate_limit else None
     register_routes(app, store, FaultScript(script), bucket)
     return app
