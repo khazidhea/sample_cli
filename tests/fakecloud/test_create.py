@@ -43,3 +43,27 @@ def test_different_seed_yields_different_id():
     other = create_instance(TestClient(create_app(seed=7)))
 
     assert first['instance_id'] != other['instance_id']
+
+
+def test_id_does_not_depend_on_request_order():
+    lone = create_instance(TestClient(create_app(seed=42)))
+
+    crowded_client = TestClient(create_app(seed=42))
+    for unrelated in range(3):
+        crowded_client.post(
+            '/v1/instances',
+            json={**WEB_PAYLOAD, 'name': f'db-{unrelated}'},
+            headers={'Idempotency-Key': f'key-{unrelated}'},
+        )
+    late = create_instance(crowded_client)
+
+    assert late['instance_id'] == lone['instance_id']
+
+
+def test_second_create_of_same_name_draws_next_id():
+    client = TestClient(create_app(seed=42))
+
+    first = create_instance(client, key='key-one')
+    second = create_instance(client, key='key-two')
+
+    assert first['instance_id'] != second['instance_id']
