@@ -7,9 +7,10 @@ idempotency keys, `kill -9`, and double launches — and always tells
 the truth about what happened, in its exit code and on disk.
 
 The working spec is the scenario playbook in
-`automation-cli-scenarios.html`: eighteen scripted scenarios
-(S1–S18), each converted into an integration test under
-`tests/scenarios/`.
+[automation-cli-scenarios.html](https://khazidhea.github.io/sample_cli/automation-cli-scenarios.html)
+(rendered via GitHub Pages; the source file lives in the repo root):
+eighteen scripted scenarios (S1–S18), each converted into an
+integration test under `tests/scenarios/`.
 
 ## Setup
 
