@@ -200,7 +200,7 @@
 <div class="wrap">
 
 <header class="masthead">
-  <div class="eyebrow">Paid technical assessment · working spec · v4</div>
+  <div class="eyebrow">Paid technical assessment · working spec · v5</div>
   <h1><span class="cmdname">automation-cli</span> — scenario playbook</h1>
   <p class="lede"><strong>The fiction:</strong> automation-cli is a batch provisioning client for <strong>fakecloud</strong>, a simulated cloud API that misbehaves on purpose. Eighteen scripted scenarios, from everything-works to genuinely-hard: each gives the command, the output, the resulting <code>state.db</code>, and a sequence diagram.</p>
   <nav class="toc" aria-label="Scenario index">
@@ -285,18 +285,15 @@
   </div>
 
   <div class="label" style="margin-top:18px">fakecloud — the simulated service; a separate binary. The launch below is its soak-test dress; scripted scenarios run every probability dial at zero</div>
-  <pre class="term"><span class="p">$</span> fakecloud --port 8080 --seed 42 \
-    --fail-rate 0.25 --rate-limit 5/s --drop-after-create 0.10 --fail-after-create 0.05
-<span class="dim">{"ts":"2026-07-15T09:13:40Z","level":"info","event":"fakecloud.start","addr":":8080","seed":42}</span></pre>
+  <pre class="term"><span class="p">$</span> fakecloud --port 8080 --seed 42 --fail-rate 0.25 --rate-limit 5/s
+<span class="dim">{"ts":"2026-07-15T09:13:40Z","level":"info","event":"fakecloud.start","addr":"127.0.0.1:8080","seed":42}</span></pre>
   <div class="tablewrap" style="margin-top:12px"><table>
     <tr><th>Dial</th><th>What it does</th><th>Scenario</th></tr>
     <tr><td><code>--seed</code></td><td>makes every failure sequence reproducible</td><td class="num">all</td></tr>
     <tr><td><code>--fail-rate</code></td><td>share of plain 500s</td><td class="num">S8</td></tr>
     <tr><td><code>--rate-limit</code></td><td>the hidden 429 threshold</td><td class="num">S9</td></tr>
-    <tr><td><code>--drop-after-create</code></td><td>creates the instance, then kills the connection</td><td class="num">S12</td></tr>
-    <tr><td><code>--fail-after-create</code></td><td>creates the instance, then returns 500</td><td class="num">S13</td></tr>
     <tr><td><code>--latency-ms</code></td><td>slows every reply</td><td class="num">S16 uses 2000</td></tr>
-    <tr><td><code>--script</code></td><td>fault script: match by instance name (or <code>lookup:&lt;key&gt;</code> for GETs) and force a named fault: <code>http_500</code> (S8), <code>stall_before_create</code> (S11 · S15 · S18), <code>drop_response_after_create</code> (S12), <code>fail_after_create</code> (S13), <code>delay_response_after_create</code> (S14 · S15), lookup <code>503</code> (S18)</td><td class="num">S8–S18</td></tr>
+    <tr><td><code>--script</code></td><td>fault script: match by instance name (or <code>lookup:&lt;key&gt;</code> for GETs) and force a named fault: <code>http_500</code> (S8), <code>stall_before_create</code> (S11 · S15 · S18), <code>drop_response_after_create</code> (S12), <code>fail_after_create</code> (S13), <code>delay_response_after_create</code> (S14 · S15), lookup <code>http_503</code> (S18)</td><td class="num">S8–S18</td></tr>
   </table></div>
   <p class="section-sub" style="margin-top:10px">The probability dials are for soak testing only. Scenarios run them at zero: just the seed and a fault script, which is what makes each one an integration test.</p>
   <p class="section-sub" style="margin-top:10px"><strong>Scenario state:</strong> fresh <code>state.db</code> and fakecloud unless stated. S3/S4 continue S2, S7 continues S6, S14/S15 resume their own first halves; S10 · S17 · S18 share one operator db (S17's 41 jobs). Fresh starts restart the fake clock, and same inputs + seed = same ids, so S8 can replay S2's file.</p>
@@ -450,14 +447,15 @@
     --name web-01 --type c5.large --region eu-west-1 --image ubuntu-24.04
 <span class="dim"># --endpoint, --state-file, --max-attempts all defaulted (see flags table)</span></pre>
       <div class="label">Output — JSON events on stderr, summary on stdout</div>
-      <pre class="term"><span class="dim">{"ts":"09:14:02Z","level":"info","event":</span><span class="hl">"job.accepted"</span><span class="dim">,"job":"web-01","key":"01J2QK7M","hash":"9c1f42","status":"pending"}</span>
+      <pre class="term"><span class="dim">{"ts":"09:14:02Z","level":"info","event":"batch.accepted","jobs":1,"status":"pending"}</span>
+<span class="dim">{"ts":"09:14:02Z","level":"info","event":</span><span class="hl">"job.accepted"</span><span class="dim">,"job":"web-01","key":"01J2QK7M","hash":"9c1f42","status":"pending"}</span>
 <span class="dim">{"ts":"09:14:02Z","level":"info","event":"job.state","job":"web-01","from":"pending","to":</span><span class="hl">"in_flight"</span><span class="dim">}</span>
 <span class="dim">{"ts":"09:14:02Z","level":"info","event":"http.request","job":"web-01","attempt":1,"method":"POST","path":"/v1/instances"}</span>
 <span class="dim">{"ts":"09:14:02Z","level":"info","event":"http.response","job":"web-01","attempt":1,"status":</span><span class="ok">201</span><span class="dim">,"latency_ms":84,"instance_id":"i-0f3a9c"}</span>
 <span class="dim">{"ts":"09:14:02Z","level":"info","event":"job.state","job":"web-01","from":"in_flight","to":</span><span class="ok">"succeeded"</span><span class="dim">}</span>
 
 <span class="ok">✔ web-01</span>   c5.large · eu-west-1 · <span class="hl">i-0f3a9c</span>
-1 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+1 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after — all four tables</div>
       <pre class="state"><span class="h">runs</span>    r_4h8n  09:14:02 → 09:14:02  <span class="dim">submit --name web-01 --type c5.large …</span>  exit 0
 <span class="h">meta</span>    schema 1 · endpoint http://localhost:8080 · created 09:14:02
@@ -500,7 +498,7 @@
 <span class="dim">{"ts":"09:15:10Z","level":"info","event":"http.response","job":"db-01","status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-04d1e8"}</span>
 
 <span class="ok">✔ web-01</span>  i-0f3a9c   <span class="ok">✔ db-01</span>  i-04d1e8   <span class="ok">✔ cache-01</span>  i-0b44d2
-3 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+3 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">job       hash    key       status     att  instance</span>
 web-01    9c1f42  01J2QK7M  <span class="ok">succeeded</span>  1    i-0f3a9c
@@ -534,7 +532,7 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
 <span class="dim">{"ts":"10:02:44Z","level":"info","event":"job.skipped","job":"cache-01","reason":"duplicate","hash":"e3c9b7","instance_id":"i-0b44d2"}</span>
 
 <span class="ambig">⊘ all 3 jobs already provisioned — nothing to do</span>
-0 succeeded · 3 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+0 succeeded · 3 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after — jobs and events untouched; runs gains one row</div>
       <pre class="state"><span class="h">runs</span>    r_5v2p  10:02:44  <span class="dim">submit --input instances.jsonl</span>  exit 0   <span class="dim">← the run itself is the only write</span>
 <span class="h">job       hash    key       status     att  instance</span>
@@ -550,11 +548,11 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
       <div class="label">The escape hatch, shown — <code>--force</code> mints a new operation for the same payload</div>
       <pre class="term"><span class="p">$</span> automation-cli submit --name web-01 --type c5.large --region eu-west-1 \
     --image ubuntu-24.04 --force
-<span class="dim">{"ts":"10:03:20Z","level":"info","event":"job.accepted","job":"web-01","reason":</span><span class="hl">"forced"</span><span class="dim">,"op":"op_66d0","key":"01J2QKX9","hash":"9c1f42","note":"supersedes op_20b1 at registration"}</span>
+<span class="dim">{"ts":"10:03:20Z","level":"info","event":</span><span class="hl">"job.accepted"</span><span class="dim">,"job":"web-01","op_id":"op_66d0","key":</span><span class="hl">"01J2QKX9"</span><span class="dim">,"hash":"9c1f42","status":"pending"}   ← same hash, fresh op_id and key; op_20b1 marked superseded in the same transaction</span>
 <span class="dim">{"ts":"10:03:20Z","level":"info","event":"http.response","job":"web-01","status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0f3aa1"}   ← second create of this name → its next deterministic id</span>
 
-<span class="ok">✔ web-01</span>   c5.large · eu-west-1 · i-0f3aa1   <span class="ambig">(forced — new operation, old row superseded)</span>
-1 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+<span class="ok">✔ web-01</span>   c5.large · eu-west-1 · i-0f3aa1
+1 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <pre class="state" style="margin-top:8px"><span class="h">job     hash    key       status     att  instance</span>
 web-01  9c1f42  01J2QK7M  <span class="ok">succeeded</span>  1    i-0f3a9c   <span class="dim">superseded_by op_66d0 — kept, silent</span>
 web-01  9c1f42  <span class="ok">01J2QKX9</span>  <span class="ok">succeeded</span>  1    i-0f3aa1   <span class="dim">← op_66d0, the live row for hash 9c1f42</span>
@@ -579,21 +577,20 @@ web-01  9c1f42  <span class="ok">01J2QKX9</span>  <span class="ok">succeeded</sp
 <span class="ok">cache-01</span>  <span class="ok">succeeded</span>   attempts 1 · i-0b44d2 · key 01J2QK7P · updated 09:15:10Z
 
 <span class="p">$</span> automation-cli status cache-01 --verify
-<span class="dim">{"ts":"10:04:01Z","level":"info","event":"verify.lookup","job":"cache-01","path":"/v1/instances?key=01J2QK7P"}</span>
 <span class="ok">cache-01</span>  <span class="ok">succeeded</span>   attempts 1 · i-0b44d2 · server: <span class="ok">running ✓ matches</span>
 
-<span class="dim"># — after someone deletes i-0b44d2 in the fakecloud console —</span>
+<span class="dim"># — after i-0b44d2 disappears server-side (deleted, or fakecloud restarted empty) —</span>
 <span class="p">$</span> automation-cli status cache-01 --verify
 <span class="ok">cache-01</span>  <span class="ok">succeeded</span>   attempts 1 · i-0b44d2 · server: <span class="err">not_found ✗ drift</span>
 <span class="exit">exit 1</span>
 
 <span class="p">$</span> automation-cli status cache-01 --output json
-<span class="hl">{"job":"cache-01","status":"succeeded","attempts":1,"instance_id":"i-0b44d2","key":"01J2QK7P"}</span>
+<span class="hl">{"job":"cache-01","status":"succeeded","attempts":1,"instance_id":"i-0b44d2","key":"01J2QK7P","op_id":"op_4c05","live":true}</span>
 
 <span class="p">$</span> automation-cli status cache-01 --history
-<span class="dim">09:15:10  r_5k1x  job.registered          → pending      run: submit --input instances.jsonl</span>
+<span class="dim">09:15:10  r_5k1x  job.registered          → pending</span>
 <span class="dim">09:15:10  r_5k1x  attempt.started    pending → in_flight</span>
-<span class="dim">09:15:10  r_5k1x  attempt.ok (201)  in_flight → </span><span class="ok">succeeded</span></pre>
+<span class="dim">09:15:10  r_5k1x  attempt.ok        in_flight → </span><span class="ok">succeeded</span></pre>
       <div class="label">What happens</div>
       <ul class="what">
         <li>Plain <code>status</code> is a pure read: no network, works while fakecloud is down.</li>
@@ -624,12 +621,16 @@ web-01  9c1f42  <span class="ok">01J2QKX9</span>  <span class="ok">succeeded</sp
     <div>
       <div class="label">Command — a typo'd flag, then a malformed file</div>
       <pre class="term"><span class="p">$</span> automation-cli submit --input instances.jsonl --concurency 8
-<span class="err">error: unknown flag --concurency (did you mean --concurrency?)</span>
+<span class="dim">Usage: automation-cli submit [OPTIONS]
+Try 'automation-cli submit --help' for help.</span>
+<span class="err">╭─ Error ─────────────────────────────────────────────────────────╮
+│ No such option: --concurency (Possible options: --concurrency)  │
+╰─────────────────────────────────────────────────────────────────╯</span>
 <span class="exit">exit 2</span>
 
 <span class="p">$</span> automation-cli submit --input broken.jsonl
 <span class="err">error: broken.jsonl:3: missing required field "type"</span>
-<span class="err">error: broken.jsonl:7: invalid JSON: unexpected end of input</span>
+<span class="err">error: broken.jsonl:7: invalid JSON: Expecting value</span>
 <span class="dim">input rejected — 0 of 9 jobs submitted</span>
 <span class="exit">exit 2</span></pre>
       <div class="label">state.db after</div>
@@ -659,12 +660,12 @@ web-01  9c1f42  <span class="ok">01J2QKX9</span>  <span class="ok">succeeded</sp
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:05:12Z","level":"info","event":"batch.accepted","jobs":3,"status":"pending"}</span>
 <span class="dim">{"ts":"10:05:12Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.response","job":"gpu-01","attempt":1,"status":</span><span class="err">400</span><span class="dim">,"error":"unknown instance type \"z9.mega\""}</span>
-<span class="dim">{"ts":"10:05:12Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"job.state","job":"gpu-01","from":"in_flight","to":</span><span class="err">"failed"</span><span class="dim">,"reason":"invalid_input"}</span>
+<span class="dim">{"ts":"10:05:12Z","level":"info","event":"job.state","job":"gpu-01","from":"in_flight","to":</span><span class="err">"failed"</span><span class="dim">}   ← the reason lands in the row and the coda</span>
 <span class="dim">{"ts":"10:05:12Z","level":"info","event":"http.response","job":"web-02","status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-07c210"}</span>
 <span class="dim">{"ts":"10:05:12Z","level":"info","event":"http.response","job":"web-03","status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0d99f4"}</span>
 
-<span class="ok">✔ web-02</span>  i-07c210   <span class="ok">✔ web-03</span>  i-0d99f4   <span class="err">✖ gpu-01</span>  400: unknown instance type "z9.mega"
-2 succeeded · 0 skipped · 1 failed                <span class="exit">exit 1</span></pre>
+<span class="ok">✔ web-02</span>  i-07c210   <span class="ok">✔ web-03</span>  i-0d99f4   <span class="err">✖ gpu-01</span>  invalid_input: unknown instance type "z9.mega"
+2 succeeded · 0 skipped · 1 failed · 0 unresolved                <span class="exit">exit 1</span></pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">job     hash    key       status     att  instance  reason</span>
 web-02  1d08a3  01J2QM01  <span class="ok">succeeded</span>  1    i-07c210
@@ -704,12 +705,11 @@ gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         i
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:08:30Z","level":"info","event":"job.skipped","job":"web-02","reason":"duplicate","instance_id":"i-07c210"}</span>
 <span class="dim">{"ts":"10:08:30Z","level":"info","event":"job.skipped","job":"web-03","reason":"duplicate","instance_id":"i-0d99f4"}</span>
-<span class="dim">{"ts":"10:08:30Z","level":"info","event":</span><span class="hl">"job.accepted"</span><span class="dim">,"job":"gpu-01","op":"op_8c2d","key":"01J2QN88","hash":</span><span class="hl">"8842aa"</span><span class="dim">,"note":"payload differs from failed attempt 55e0d9"}</span>
+<span class="dim">{"ts":"10:08:30Z","level":"info","event":</span><span class="hl">"job.accepted"</span><span class="dim">,"job":"gpu-01","op_id":"op_8c2d","key":"01J2QN88","hash":</span><span class="hl">"8842aa"</span><span class="dim">,"status":"pending"}   ← new hash → new operation; the journal records job.superseded on success</span>
 <span class="dim">{"ts":"10:08:30Z","level":"info","event":"http.response","job":"gpu-01","status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0aa3c1"}</span>
-<span class="dim">{"ts":"10:08:30Z","level":"info","event":</span><span class="hl">"job.superseded"</span><span class="dim">,"job":"gpu-01","old":"op_31f7","by":"op_8c2d","note":"failed row kept for audit, cleared from attention"}</span>
 
-<span class="ambig">⊘ web-02, web-03 skipped</span>   <span class="ok">✔ gpu-01</span>  p4.xlarge · i-0aa3c1
-1 succeeded · 2 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+<span class="ambig">⊘ web-02, web-03 skipped</span>   <span class="ok">✔ gpu-01</span>   p4.xlarge · eu-west-1 · i-0aa3c1
+1 succeeded · 2 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after — old failure kept for audit, marked superseded</div>
       <pre class="state"><span class="h">job     hash    key       status     att  instance  reason</span>
 web-02  1d08a3  01J2QM01  <span class="ok">succeeded</span>  1    i-07c210
@@ -748,15 +748,14 @@ gpu-01  <span class="ok">8842aa</span>  01J2QN88  <span class="ok">succeeded</sp
       <pre class="term"><span class="p">$</span> automation-cli submit --input instances.jsonl
 <span class="dim"># fakecloud --script: {"match":"db-01","fault":"http_500","times":2}</span></pre>
       <div class="label">Output — trimmed to the interesting job</div>
-      <pre class="term"><span class="dim">{"ts":"09:15:11Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"db-01","attempt":1,"status":</span><span class="err">500</span><span class="dim">}</span>
-<span class="dim">{"ts":"09:15:11Z","level":"info","event":"attempt.failed","job":"db-01","attempts":1,"persisted":true}</span>
+      <pre class="term"><span class="dim">{"ts":"09:15:11Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"db-01","attempt":1,"status":</span><span class="err">500</span><span class="dim">,"error":"scripted internal error"}   ← attempt.failed is journaled before the backoff</span>
 <span class="dim">{"ts":"09:15:11Z","level":"info","event":</span><span class="hl">"retry.backoff"</span><span class="dim">,"job":"db-01","next_attempt":2,"delay_ms":437,"reason":"http_500"}</span>
 <span class="dim">{"ts":"09:15:12Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"db-01","attempt":2,"status":</span><span class="err">500</span><span class="dim">}</span>
 <span class="dim">{"ts":"09:15:12Z","level":"info","event":"retry.backoff","job":"db-01","next_attempt":3,"delay_ms":1122,"reason":"http_500"}</span>
 <span class="dim">{"ts":"09:15:13Z","level":"info","event":"http.response","job":"db-01","attempt":3,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-04d1e8"}</span>
 
 <span class="ok">✔ web-01</span>  i-0f3a9c   <span class="ok">✔ db-01</span>  i-04d1e8   <span class="ok">✔ cache-01</span>  i-0b44d2
-3 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+3 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after — attempts counted</div>
       <pre class="state"><span class="h">job       hash    key       status     att  instance</span>
 web-01    9c1f42  01J2QK7M  <span class="ok">succeeded</span>  1    i-0f3a9c
@@ -787,13 +786,14 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
       <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-20.jsonl --concurrency 8
 <span class="dim"># client starts at its default pace of 10/s; the mock's real limit (5/s) is unknown to it</span></pre>
       <div class="label">Output</div>
-      <pre class="term"><span class="dim">{"ts":"09:17:30Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"node-07","attempt":1,"status":</span><span class="warn">429</span><span class="dim">,"retry_after_s":2}</span>
+      <pre class="term"><span class="dim">{"ts":"09:17:30Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"node-07","attempt":1,"status":</span><span class="warn">429</span><span class="dim">,"error":"too fast"}   ← Retry-After: 2 rode in on the reply</span>
 <span class="dim">{"ts":"09:17:30Z","level":"info","event":</span><span class="hl">"ratelimit.pause"</span><span class="dim">,"scope":"global","for_ms":2000,"source":"retry-after"}</span>
-<span class="dim">{"ts":"09:17:30Z","level":"info","event":</span><span class="hl">"ratelimit.adapt"</span><span class="dim">,"rate_before":"10/s","rate_after":"5/s","reason":"http_429"}</span>
+<span class="dim">{"ts":"09:17:30Z","level":"info","event":</span><span class="hl">"ratelimit.adapt"</span><span class="dim">,"rate_before":10.0,"rate_after":5.0,"reason":"http_429"}</span>
 <span class="dim">{"ts":"09:17:32Z","level":"info","event":"http.response","job":"node-07","attempt":2,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0891bc"}</span>
 <span class="dim">… 19 more jobs, paced at 5/s, no further 429s this run …</span>
 
-20 succeeded · 0 skipped · 0 failed               <span class="exit">exit 0   (6.1s)</span></pre>
+<span class="ok">✔ 20 provisioned</span>
+20 succeeded · 0 skipped · 0 failed · 0 unresolved               <span class="exit">exit 0</span></pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">job      hash    key       status     att  instance</span>
 node-01  0a11f2  01J2QP01  <span class="ok">succeeded</span>  1    i-02c4e1
@@ -824,23 +824,23 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
       <pre class="term"><span class="p">$</span> automation-cli submit --name web-09 --type c5.large --region eu-west-1 \
     --image ubuntu-24.04</pre>
       <div class="label">Output</div>
-      <pre class="term"><span class="dim">{"ts":"10:14:00Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"web-09","attempt":1,"error":"connect: connection refused"}</span>
-<span class="dim">{"ts":"10:14:00Z","level":"info","event":"retry.backoff","job":"web-09","next_attempt":2,"delay_ms":412}</span>
+      <pre class="term"><span class="dim">{"ts":"10:14:00Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"web-09","attempt":1,"error":"refused"}</span>
+<span class="dim">{"ts":"10:14:00Z","level":"info","event":"retry.backoff","job":"web-09","next_attempt":2,"delay_ms":412,"reason":"refused"}</span>
 <span class="dim">… attempts 2–4: refused, backoff 0.9s → 1.8s → 3.7s, each attempt persisted …</span>
-<span class="dim">{"ts":"10:14:07Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"web-09","attempt":5,"error":"connect: connection refused"}</span>
-<span class="dim">{"ts":"10:14:07Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"job.state","job":"web-09","from":"in_flight","to":</span><span class="err">"failed"</span><span class="dim">,"reason":"retry_budget_exhausted"}</span>
+<span class="dim">{"ts":"10:14:07Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"web-09","attempt":5,"error":"refused"}</span>
+<span class="dim">{"ts":"10:14:07Z","level":"info","event":"job.state","job":"web-09","from":"in_flight","to":</span><span class="err">"failed"</span><span class="dim">}</span>
 
-<span class="err">✖ web-09</span>  unreachable after 5 attempts — job kept as <span class="hl">failed</span>; re-run submit to retry
-0 succeeded · 0 skipped · 1 failed                <span class="exit">exit 1</span></pre>
+<span class="err">✖ web-09</span>  retry_budget_exhausted   <span class="dim">← kept as failed; re-running the same submit retries it</span>
+0 succeeded · 0 skipped · 1 failed · 0 unresolved                <span class="exit">exit 1</span></pre>
       <div class="label">Later — the service is back; the same command retries the failed row</div>
       <pre class="term"><span class="dim">— two hours later, fakecloud is reachable again —</span>
 <span class="p">$</span> automation-cli submit --name web-09 --type c5.large --region eu-west-1 \
     --image ubuntu-24.04
 <span class="dim">{"ts":"12:20:00Z","level":"info","event":</span><span class="hl">"retry.matched"</span><span class="dim">,"job":"web-09","note":"payload matches failed row — retrying","key":</span><span class="hl">"01J2QR40"</span><span class="dim">,"prior_attempts":5}</span>
-<span class="dim">{"ts":"12:20:00Z","level":"info","event":"http.response","job":"web-09","attempt":6,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0dd410"}</span>
+<span class="dim">{"ts":"12:20:00Z","level":"info","event":"http.response","job":"web-09","attempt":1,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0dd410"}   ← attempt 1 of the new run's budget; the journal's lifetime count reads 6</span>
 
 <span class="ok">✔ web-09</span>   c5.large · eu-west-1 · i-0dd410
-1 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+1 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after both runs — one jobs row, the whole story in events</div>
       <pre class="state"><span class="h">jobs</span>    web-09  c07d11  01J2QR40  <span class="ok">succeeded</span>  att 6  i-0dd410
 <span class="h">runs</span>    r_09aa  10:14  <span class="dim">submit --name web-09 …</span>  exit 1
@@ -885,15 +885,15 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
 <span class="dim"># fakecloud --script: {"match":"kafka-01","fault":"stall_before_create","times":1}</span></pre>
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:18:00Z","level":"info","event":"http.request","job":"kafka-01","attempt":1,"method":"POST"}</span>
-<span class="dim">{"ts":"10:18:10Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"kafka-01","attempt":1,"error":"timeout after 10s"}</span>
+<span class="dim">{"ts":"10:18:10Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"kafka-01","attempt":1,"error":"read_timeout"}   ← 10s of silence, --timeout hit</span>
 <span class="dim">{"ts":"10:18:10Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"job.state","job":"kafka-01","from":"in_flight","to":</span><span class="ambig">"ambiguous"</span><span class="dim">}</span>
 <span class="dim">{"ts":"10:18:10Z","level":"info","event":"reconcile.lookup","job":"kafka-01","path":"/v1/instances?key=01J2QS19"}</span>
 <span class="dim">{"ts":"10:18:10Z","level":"info","event":</span><span class="hl">"reconcile.not_found"</span><span class="dim">,"job":"kafka-01","status":404,"conclusion":"not processed as of this read — retry safe, same key"}</span>
 <span class="dim">{"ts":"10:18:10Z","level":"info","event":"job.state","job":"kafka-01","from":"ambiguous","to":"pending"}</span>
 <span class="dim">{"ts":"10:18:11Z","level":"info","event":"http.response","job":"kafka-01","attempt":2,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0cc8f0"}</span>
 
-<span class="ok">✔ kafka-01</span>   m6.large · eu-west-1 · i-0cc8f0   <span class="ambig">(verified-then-retried)</span>
-1 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+<span class="ok">✔ kafka-01</span>   m6.large · eu-west-1 · i-0cc8f0
+1 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">jobs</span>    kafka-01  6f19d4  01J2QS19  <span class="ok">succeeded</span>  att 2  i-0cc8f0
 <span class="h">events</span>  attempt.started          pending → in_flight
@@ -928,14 +928,14 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
 <span class="dim"># fakecloud --script: {"match":"cache-02","fault":"drop_response_after_create","times":1}</span></pre>
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:19:05Z","level":"info","event":"http.request","job":"cache-02","attempt":1,"method":"POST"}</span>
-<span class="dim">{"ts":"10:19:07Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"cache-02","attempt":1,"error":"connection reset by peer"}</span>
+<span class="dim">{"ts":"10:19:07Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"cache-02","attempt":1,"error":"reset"}   ← connection torn down after the send</span>
 <span class="dim">{"ts":"10:19:07Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"job.state","job":"cache-02","from":"in_flight","to":</span><span class="ambig">"ambiguous"</span><span class="dim">}</span>
 <span class="dim">{"ts":"10:19:07Z","level":"info","event":"reconcile.lookup","job":"cache-02","path":"/v1/instances?key=01J2QT55"}</span>
 <span class="dim">{"ts":"10:19:07Z","level":"info","event":</span><span class="ok">"reconcile.found"</span><span class="dim">,"job":"cache-02","instance_id":"i-0b77e9","server_state":"running"}</span>
 <span class="dim">{"ts":"10:19:07Z","level":"info","event":"job.state","job":"cache-02","from":"ambiguous","to":</span><span class="ok">"succeeded"</span><span class="dim">,"reconciled":true}</span>
 
-<span class="ok">✔ cache-02</span>   t3.small · eu-west-1 · <span class="hl">i-0b77e9</span>   <span class="ambig">(recovered without resubmit)</span>
-1 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+<span class="ok">✔ cache-02</span>   t3.small · eu-west-1 · <span class="hl">i-0b77e9</span>   <span class="dim">← recovered without a resubmit</span>
+1 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">job       hash    key       status     att  instance   flags</span>
 cache-02  b8d02e  01J2QT55  <span class="ok">succeeded</span>  1    i-0b77e9   reconciled=true</pre>
@@ -967,12 +967,12 @@ cache-02  b8d02e  01J2QT55  <span class="ok">succeeded</span>  1    i-0b77e9   r
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:21:00Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"vault-01","attempt":1,"status":</span><span class="err">500</span><span class="dim">}   </span><span class="dim">← the instance already exists; the client can't know</span>
 <span class="dim">{"ts":"10:21:00Z","level":"info","event":"retry.backoff","job":"vault-01","next_attempt":2,"delay_ms":389}</span>
-<span class="dim">{"ts":"10:21:01Z","level":"info","event":"http.request","job":"vault-01","attempt":2,"method":"POST","key":</span><span class="hl">"01J2QV02"</span><span class="dim">}   ← same key</span>
-<span class="dim">{"ts":"10:21:01Z","level":"info","event":"http.response","job":"vault-01","attempt":2,"status":</span><span class="ok">200</span><span class="dim">,"instance_id":"i-0e77aa",</span><span class="hl">"replayed":true</span><span class="dim">}</span>
+<span class="dim">{"ts":"10:21:01Z","level":"info","event":"http.request","job":"vault-01","attempt":2,"method":"POST","path":"/v1/instances"}   ← same key </span><span class="hl">01J2QV02</span><span class="dim"> rides the header</span>
+<span class="dim">{"ts":"10:21:01Z","level":"info","event":"http.response","job":"vault-01","attempt":2,"status":</span><span class="ok">200</span><span class="dim">,"instance_id":"i-0e77aa"}   ← </span><span class="hl">200, not 201</span><span class="dim">: replayed from the idempotency table; the row records replayed=true</span>
 <span class="dim">{"ts":"10:21:01Z","level":"info","event":"job.state","job":"vault-01","to":</span><span class="ok">"succeeded"</span><span class="dim">}</span>
 
-<span class="ok">✔ vault-01</span>   c5.xlarge · eu-west-1 · i-0e77aa   <span class="ambig">(replayed by server — one instance, not two)</span>
-1 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+<span class="ok">✔ vault-01</span>   c5.xlarge · eu-west-1 · i-0e77aa
+1 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">job       hash    key       status     att  instance   flags</span>
 vault-01  f31c88  01J2QV02  <span class="ok">succeeded</span>  <span class="warn">2</span>    i-0e77aa   replayed=true</pre>
@@ -1012,20 +1012,21 @@ vault-01  f31c88  01J2QV02  <span class="ok">succeeded</span>  <span class="warn
 <span class="dim"># the two delayed replies pin both slots; node-04's 3 s reply fits the 5 s drain, node-05's 8 s cannot</span>
 <span class="warn">^C</span>
 <span class="dim">{"ts":"10:29:01Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":</span><span class="warn">"shutdown.signal"</span><span class="dim">,"signal":"SIGINT","in_flight":2}</span>
-<span class="dim">{"ts":"10:29:01Z","level":"info","event":"shutdown.drain","note":"waiting up to 5s for in-flight requests"}</span>
+<span class="dim">{"ts":"10:29:01Z","level":"info","event":"shutdown.drain","note":"waiting up to 5.0s for in-flight requests"}</span>
 <span class="dim">{"ts":"10:29:04Z","level":"info","event":"http.response","job":"node-04","attempt":1,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-09aa17"}</span>
 <span class="dim">{"ts":"10:29:06Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"drain.timeout","job":"node-05","action":"mark ambiguous"}</span>
 <span class="dim">{"ts":"10:29:06Z","level":"info","event":</span><span class="hl">"state.flush"</span><span class="dim">,"succeeded":4,"ambiguous":1,"pending":5}</span>
 
-<span class="warn">interrupted</span> — 4 succeeded · 1 ambiguous · 5 pending · state saved
-run <span class="hl">automation-cli resume</span> to continue          <span class="exit">exit 3</span>
+<span class="ok">✔ node-01</span>  i-02c4e1   <span class="ok">✔ node-02</span>  i-0073df   <span class="ok">✔ node-03</span>  i-01155b   <span class="ok">✔ node-04</span>  i-09aa17   <span class="ambig">? node-05 outcome unknown</span>
+4 succeeded · 0 skipped · 0 failed · 0 unresolved · <span class="ambig">1 ambiguous</span> · 5 pending · <span class="warn">1 interrupted</span>   <span class="exit">exit 3</span>
 
 <span class="p">$</span> automation-cli resume
-<span class="dim">{"ts":"10:31:20Z","level":"info","event":</span><span class="hl">"resume.plan"</span><span class="dim">,"pending":5,"ambiguous":1}</span>
+<span class="dim">{"ts":"10:31:20Z","level":"info","event":</span><span class="hl">"resume.plan"</span><span class="dim">,"pending":5,"ambiguous":1,"in_flight_stale":0}</span>
 <span class="dim">{"ts":"10:31:20Z","level":"info","event":"reconcile.found","job":"node-05","instance_id":"i-01d2b3"}   ← the drain-timeout one</span>
 <span class="dim">… 5 pending submissions, same machinery as S1–S8 …</span>
 
-6 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+<span class="ok">✔ 6 provisioned</span>
+6 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db between the two commands</div>
       <pre class="state"><span class="h">status breakdown after ^C          after resume</span>
 <span class="ok">succeeded</span>  4                       <span class="ok">succeeded</span>  10
@@ -1055,7 +1056,7 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
       <div class="label">Command</div>
       <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-10.jsonl --concurrency 2 &
 <span class="dim"># fakecloud --script: {"match":"node-04","fault":"delay_response_after_create","delay_ms":8000}</span>
-<span class="dim">#                   + {"match":"node-05","fault":"stall_before_create"}</span>
+<span class="dim">#                   + {"match":"node-05","fault":"stall_before_create","times":1}</span>
 <span class="p">$</span> kill -9 %1
 <span class="dim"># harness fires the kill once the 3rd 201 lands (both slots then sit pinned for seconds — no tight timing).</span>
 <span class="dim"># silence. the process is simply gone — deterministically: 3 succeeded, 2 mid-request</span>
@@ -1063,12 +1064,13 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
 
 <span class="p">$</span> automation-cli resume
 <span class="dim">{"ts":"10:40:12Z","level":"info","event":"resume.plan","pending":5,"in_flight_stale":2,"ambiguous":0}</span>
-<span class="dim">{"ts":"10:40:12Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":</span><span class="hl">"recover.stale"</span><span class="dim">,"jobs":["node-04","node-05"],"note":"in_flight with no live process → ambiguous"}</span>
+<span class="dim">{"ts":"10:40:12Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":</span><span class="hl">"recover.stale"</span><span class="dim">,"jobs":["node-04","node-05"],"note":"in_flight with no live process — treating as ambiguous"}</span>
 <span class="dim">{"ts":"10:40:12Z","level":"info","event":</span><span class="ok">"reconcile.found"</span><span class="dim">,"job":"node-04","instance_id":"i-09aa17"}</span>
 <span class="dim">{"ts":"10:40:12Z","level":"info","event":</span><span class="hl">"reconcile.not_found"</span><span class="dim">,"job":"node-05","status":404,"conclusion":"retry is safe"}</span>
 <span class="dim">… node-05 retried → 201 · 5 pending submitted → 201 …</span>
 
-7 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+<span class="ok">✔ 7 provisioned</span>
+7 succeeded · 0 skipped · 0 failed · 0 unresolved                <span class="exit">exit 0</span></pre>
       <div class="label">state.db — the crash left honest evidence</div>
       <pre class="state"><span class="h">at restart                        meaning</span>
 <span class="ok">succeeded</span>       3                 completed before the kill
@@ -1101,15 +1103,19 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
 <span class="dim"># fakecloud restarted with --latency-ms 2000 for this scenario — ~2 s per request, so the two</span>
 <span class="dim"># runs genuinely overlap (at S1's ~84 ms, run A would drain the whole file before B started)</span>
 
-<span class="dim">— process A —</span>
-<span class="dim">{"ts":"10:45:00Z","level":"info","event":"batch.accepted","jobs":10,"run":"r_a41c","pid":4021}</span>
-<span class="dim">{"ts":"10:45:02Z","level":"info","event":"job.claim","job":"node-06",</span><span class="warn">"outcome":"already_claimed"</span><span class="dim">,"by_run":"r_b7d2"}</span>
-<span class="dim">{"ts":"10:45:02Z","level":"info","event":"claim.watch","jobs":4,"by_run":"r_b7d2","note":"exit code covers the whole batch — waiting for their terminal states"}</span>
-<span class="ok">✔ 6 provisioned</span> · 4 provisioned by r_b7d2 <span class="dim">(watched to completion)</span>   <span class="exit">exit 0</span>
+<span class="dim">— process A · run_id r_a41c —</span>
+<span class="dim">{"ts":"10:45:00Z","level":"info","event":"batch.accepted","run_id":"r_a41c","jobs":10,"status":"pending"}</span>
+<span class="dim">{"ts":"10:45:02Z","level":"info","event":"job.claim","job":"node-06",</span><span class="warn">"outcome":"already_claimed"</span><span class="dim">}   ← r_b7d2 got there first</span>
+<span class="dim">{"ts":"10:45:04Z","level":"info","event":"claim.watch","jobs":4,"note":"exit code covers the whole batch — waiting for their terminal states"}</span>
+<span class="ok">✔ 10 provisioned</span>
+10 succeeded · 0 skipped · 0 failed · 0 unresolved   <span class="exit">exit 0</span>   <span class="dim">← 6 driven + 4 watched: the summary covers the whole input</span>
 
-<span class="dim">— process B —</span>
-<span class="dim">{"ts":"10:45:01Z","level":"info","event":"batch.accepted","jobs":10,"note":"4 already claimed by r_a41c — claiming up to --concurrency of the rest","run":"r_b7d2","pid":4022}</span>
-<span class="ok">✔ 4 provisioned</span> · 6 provisioned by r_a41c <span class="dim">(watched to completion)</span>   <span class="exit">exit 0</span></pre>
+<span class="dim">— process B · run_id r_b7d2 —</span>
+<span class="dim">{"ts":"10:45:01Z","level":"info","event":"batch.accepted","run_id":"r_b7d2","jobs":10,"status":"pending"}   ← adopts r_a41c's rows and keys; registration is race-safe</span>
+<span class="dim">{"ts":"10:45:01Z","level":"info","event":"job.claim","job":"node-01",</span><span class="warn">"outcome":"already_claimed"</span><span class="dim">}   ← ×6 over the run</span>
+<span class="dim">{"ts":"10:45:05Z","level":"info","event":"claim.watch","jobs":6,"note":"exit code covers the whole batch — waiting for their terminal states"}</span>
+<span class="ok">✔ 10 provisioned</span>
+10 succeeded · 0 skipped · 0 failed · 0 unresolved   <span class="exit">exit 0</span>   <span class="dim">← 4 driven + 6 watched</span></pre>
       <div class="label">state.db after — exactly 10 instances, zero overlap</div>
       <pre class="state"><span class="h">runs</span>    r_a41c  10:45:00  <span class="dim">submit --input fleet-10.jsonl</span>  exit 0
         r_b7d2  10:45:01  <span class="dim">submit --input fleet-10.jsonl</span>  exit 0
@@ -1140,12 +1146,10 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
     <div>
       <div class="label">Command</div>
       <pre class="term"><span class="p">$</span> automation-cli status --attention
-<span class="hl">NEEDS ATTENTION (3 of 41 jobs)</span>
-
-<span class="err">✖ gpu-02</span>    <span class="err">failed</span>     invalid_input: unknown instance type "z9.mega"   att 1   <span class="dim">→ fix payload, re-submit (S7)</span>
-<span class="err">✖ web-09</span>    <span class="err">failed</span>     unreachable · retry budget spent                 att 5   <span class="dim">→ check service, re-submit (S10)</span>
-<span class="ambig">? node-11</span>   <span class="ambig">ambiguous</span>  reconcile unavailable since 10:52Z               att 1   <span class="dim">→ resume node-11 when service recovers (S18)</span>
-
+<span class="hl">NEEDS ATTENTION (3 jobs)</span>
+<span class="err">✖ gpu-02</span>  <span class="err">failed</span>  invalid_input: unknown instance type "z9.mega"  att 1  <span class="dim">→ fix payload, re-submit</span>
+<span class="err">✖ web-09</span>  <span class="err">failed</span>  retry_budget_exhausted  att 5  <span class="dim">→ check service, re-submit</span>
+<span class="ambig">? node-11</span>  <span class="ambig">ambiguous</span>  reconcile_unavailable  att 1  <span class="dim">→ resume when the service recovers</span>
 <span class="exit">exit 0</span>
 
 <span class="p">$</span> automation-cli status --attention --output json | jq length
@@ -1177,19 +1181,19 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
       <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-b.jsonl
 <span class="dim"># ten more nodes, node-11…node-20 — a different file from S14–S16's fleet-10.jsonl, because</span>
 <span class="dim"># this runs against the shared operator db, not a fresh one</span>
-<span class="dim"># fakecloud --script: {"match":"node-11","fault":"stall_before_create"} + {"match":"lookup:01J2QW31","fault":"503"}</span></pre>
+<span class="dim"># fakecloud --script: {"match":"node-11","fault":"stall_before_create","times":1} + {"match":"lookup:01J2QW31","fault":"http_503","times":3}</span></pre>
       <div class="label">Output — trimmed to the stuck job</div>
-      <pre class="term"><span class="dim">{"ts":"10:52:00Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"node-11","attempt":1,"error":"timeout after 10s"}</span>
-<span class="dim">{"ts":"10:52:00Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"job.state","job":"node-11","to":</span><span class="ambig">"ambiguous"</span><span class="dim">}</span>
-<span class="dim">{"ts":"10:52:00Z","level":"info","event":"reconcile.lookup","job":"node-11","attempt":1}</span>
-<span class="dim">{"ts":"10:52:00Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"reconcile.error","status":</span><span class="err">503</span><span class="dim">,"note":"lookup endpoint also degraded"}</span>
+      <pre class="term"><span class="dim">{"ts":"10:52:00Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"node-11","attempt":1,"error":"read_timeout"}</span>
+<span class="dim">{"ts":"10:52:00Z","level":"info","event":"job.state","job":"node-11","to":</span><span class="ambig">"ambiguous"</span><span class="dim">}</span>
+<span class="dim">{"ts":"10:52:00Z","level":"info","event":"reconcile.lookup","job":"node-11","attempt":1,"path":"/v1/instances?key=01J2QW31"}</span>
+<span class="dim">{"ts":"10:52:00Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"reconcile.error","status":</span><span class="err">503</span><span class="dim">,"error":"http_503","note":"lookup endpoint also degraded"}</span>
 <span class="dim">… reconcile attempts 2–3: 503 · backoff 0.4 s → 1.1 s (same schedule as POST retries) …</span>
 <span class="dim">{"ts":"10:52:02Z","level":</span><span class="err">"error"</span><span class="dim">,"event":</span><span class="ambig">"reconcile.unavailable"</span><span class="dim">,"job":"node-11","attempts":3}</span>
 <span class="dim">{"ts":"10:52:02Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":</span><span class="ambig">"job.parked"</span><span class="dim">,"job":"node-11","status":"ambiguous","note":"outcome unknown — will reconcile on resume"}</span>
 
-<span class="ok">✔ 9 succeeded</span> · <span class="ambig">? node-11 outcome unknown</span> — not declared failed (may exist), not guessed; parked until the service can answer
+<span class="ok">✔ 9 provisioned</span>   <span class="ambig">? node-11 outcome unknown</span>
 9 succeeded · 0 skipped · 0 failed · <span class="ambig">1 unresolved</span>   <span class="exit">exit 4</span>
-run <span class="hl">automation-cli resume node-11</span> when the service recovers, or check key 01J2QW31 in the fakecloud console</pre>
+<span class="dim"># not declared failed (may exist), not guessed — `automation-cli resume node-11` when the service recovers</span></pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">job      hash    key       status      att  instance  reason</span>
 node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   1    ?         reconcile_unavailable   <span class="dim">← 1 POST attempt; the 3 reconcile tries are journaled, not counted</span>
@@ -1198,7 +1202,7 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   1    ?        
       <ul class="what">
         <li>Two unknowns stack: the outcome, and the channel for resolving it. Reconcile has its own budget (<code>--reconcile-attempts</code>, 3) so a dead lookup endpoint can't hang the run.</li>
         <li><code>ambiguous</code> is a legitimate resting state: <code>failed</code> would be a lie (the instance may be billing), another POST just times out with less budget.</li>
-        <li><code>exit 4</code> exists so wrappers page a human instead of looping. The job sits in <code>--attention</code> (S17) until <code>resume node-11</code> (scoped: shared db) or a console lookup by the printed key.</li>
+        <li><code>exit 4</code> exists so wrappers page a human instead of looping. The job sits in <code>--attention</code> (S17) until <code>resume node-11</code> (scoped: shared db) or a manual <code>GET ?key=01J2QW31</code> against the service.</li>
       </ul>
     </div>
     <aside class="diagram"><div class="dia-card" data-seq="s18"></div>
@@ -1235,7 +1239,7 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   1    ?        
 </section>
 
 <footer>
-  automation-cli scenario playbook v4, working spec for the paid technical assessment. fakecloud injects the failures (fixed seed, per-name fault scripts); the harness pins the CLI's own randomness too, so every scenario replays deterministically and converts almost verbatim into an integration test. Fixtures ship with the repo. Build order: S1–S15, S17, S18 are core; S16 is stretch, cut before correctness.
+  automation-cli scenario playbook v5, working spec for the paid technical assessment; transcripts verified against a live terminal run. fakecloud injects the failures (fixed seed, per-name fault scripts); the harness pins the CLI's own randomness too, so every scenario replays deterministically and converts almost verbatim into an integration test. Fixtures ship with the repo. Build order: S1–S15, S17, S18 are core; S16 is stretch, cut before correctness.
 </footer>
 
 </div>
@@ -1505,7 +1509,7 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   1    ?        
       {f:'api', t:'cli', l:'503 · 503 · 503', tone:'err', dash:1},
       {s:'reconcile budget spent', on:'cli'},
       {f:'cli', t:'db',  l:'parked ▸ stays ambiguous', tone:'ambig'},
-      {n:'exit 4 — resume later, or check console'}
+      {n:'exit 4 — resume when the service recovers'}
     ]}
   };
 
