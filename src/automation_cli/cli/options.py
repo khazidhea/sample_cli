@@ -10,6 +10,14 @@ class GlobalOpts:
 
 
 @dataclass(frozen=True)
+class StatusOpts:
+    common: GlobalOpts
+    selector: str | None = None
+    history: bool = False
+    verify: bool = False
+
+
+@dataclass(frozen=True)
 class SubmitOpts:
     common: GlobalOpts
     jobs: tuple[dict, ...]

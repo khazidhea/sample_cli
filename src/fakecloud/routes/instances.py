@@ -32,7 +32,11 @@ def register_routes(app: FastAPI, store: Store) -> None:
     @app.get('/v1/instances')
     async def lookup_instance(key: str) -> dict[str, str | bool]:
         record = store.lookup_key(key)
-        if record is None:
+        still_exists = (
+            record is not None
+            and record.instance.instance_id in store.instances
+        )
+        if not still_exists:
             raise HTTPException(
                 status_code=_NOT_FOUND,
                 detail=f'no instance recorded for key {key}',

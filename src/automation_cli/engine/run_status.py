@@ -1,0 +1,57 @@
+import asyncio
+
+import typer
+
+from automation_cli.cli.options import StatusOpts
+from automation_cli.obs import verify
+from automation_cli.render import status_view
+from automation_cli.state import guard
+from automation_cli.state.engine import EngineLease, sessions_for
+from automation_cli.state.models import Job
+from automation_cli.state.repo import queries
+
+_ALARM_EXIT = 1
+
+
+async def run_status(opts: StatusOpts) -> int:
+    """Read state; never write a row, not even in runs."""
+    state_file = opts.common.state_file
+    file_exists = await asyncio.to_thread(state_file.exists)
+    if not file_exists:
+        typer.echo(f'error: no state file at {state_file}', err=True)
+        return _ALARM_EXIT
+    await guard.ensure_endpoint_matches(
+        opts.common.state_file,
+        opts.common.endpoint,
+    )
+    async with EngineLease(opts.common.state_file, read_only=True) as engine:
+        return await _report(sessions_for(engine), opts)
+
+
+async def _report(sessions, opts: StatusOpts) -> int:
+    rows = await queries.find_operations(sessions, opts.selector or '')
+    if not rows:
+        typer.echo(f'error: unknown job {opts.selector}', err=True)
+        return _ALARM_EXIT
+    if opts.history:
+        events = await queries.history_of(
+            sessions,
+            [job.op_id for job in rows],
+        )
+        status_view.print_history(events)
+        return 0
+    if opts.verify:
+        return await _verify_all(opts, rows)
+    status_view.print_rows(rows, opts.common.output)
+    return 0
+
+
+async def _verify_all(opts: StatusOpts, rows: list[Job]) -> int:
+    agreements = await asyncio.gather(*[
+        verify.server_agrees(opts.common.endpoint, job)
+        for job in rows
+    ])
+    for job, agrees in zip(rows, agreements, strict=True):
+        verdict = 'matches ✓' if agrees else 'drift ✗'
+        typer.echo(f'{job.name}  {job.status}   server: {verdict}')
+    return 0 if all(agreements) else _ALARM_EXIT
