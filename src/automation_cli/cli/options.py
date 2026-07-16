@@ -27,3 +27,4 @@ class SubmitOpts:
     backoff_base: float = 0.5
     timeout: float = 10.0
     rate: float = 10.0
+    reconcile_attempts: int = 3

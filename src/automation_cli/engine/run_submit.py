@@ -168,6 +168,7 @@ async def _submit_all(
         max_attempts=opts.max_attempts,
         backoff_base=opts.backoff_base,
         timeout=opts.timeout,
+        reconcile_attempts=opts.reconcile_attempts,
     )
     slots = asyncio.Semaphore(opts.concurrency)
     async with asyncio.TaskGroup() as group:

@@ -3,6 +3,7 @@ import json
 from dataclasses import dataclass
 
 from automation_cli.core import backoff, classify
+from automation_cli.engine import reconcile
 from automation_cli.engine.runtime import RunContext
 from automation_cli.net import api
 from automation_cli.obs import vocab
@@ -10,6 +11,7 @@ from automation_cli.state import tx
 from automation_cli.state.models import Job
 
 _BACKOFF_CAP = 30.0
+_CONTINUE = 'continue'
 
 
 @dataclass(frozen=True)
@@ -19,6 +21,14 @@ class AttemptPolicy:
     max_attempts: int = 5
     backoff_base: float = 0.5
     timeout: float = 10.0
+    reconcile_attempts: int = 3
+
+    def reconcile_policy(self) -> reconcile.ReconcilePolicy:
+        return reconcile.ReconcilePolicy(
+            attempts=self.reconcile_attempts,
+            backoff_base=self.backoff_base,
+            timeout=self.timeout,
+        )
 
 
 async def submit_job(
@@ -35,21 +45,25 @@ async def submit_job(
     while attempt < policy.max_attempts:
         attempt += 1
         reply = await _attempt_once(context, job, attempt, policy)
-        outcome = await _settle(context, job, reply)
+        outcome = await _settle(context, job, reply, policy)
+        if outcome == _CONTINUE:
+            continue
         if outcome is not None:
             return outcome
         _notify_rate_limited(context, reply)
         exhausted = attempt == policy.max_attempts
         await _record_retryable(context, job, reply, exhausted=exhausted)
-        if not exhausted:
-            await _wait_before_retry(context, job, attempt, policy, reply)
-    return 'failed'
+        if exhausted:
+            return 'failed'
+        await _wait_before_retry(context, job, attempt, policy, reply)
+    return await _give_up_pending(context, job)
 
 
 async def _settle(
     context: RunContext,
     job: Job,
     reply: api.Reply,
+    policy: AttemptPolicy,
 ) -> str | None:
     """Record a terminal verdict; None means retry territory."""
     verdict = _verdict_of(reply)
@@ -60,9 +74,47 @@ async def _settle(
         await _record_rejection(context, job, reply)
         return 'failed'
     if verdict == classify.Verdict.AMBIGUOUS:
-        await _record_ambiguous(context, job, reply)
-        return 'unresolved'
+        return await _resolve_ambiguity(context, job, reply, policy)
     return None
+
+
+async def _resolve_ambiguity(
+    context: RunContext,
+    job: Job,
+    reply: api.Reply,
+    policy: AttemptPolicy,
+) -> str:
+    """Never guess: write the unknown down, then ask the server.
+
+    A 404 answer sends the job back to pending and the retry still
+    consumes the attempt budget — a black-holing server can't trap
+    us in an infinite verify-retry loop.
+    """
+    await _record_ambiguous(context, job, reply)
+    answer = await reconcile.resolve(
+        context,
+        job,
+        policy.reconcile_policy(),
+    )
+    if answer == 'pending':
+        return _CONTINUE
+    if answer == 'parked':
+        return 'unresolved'
+    return answer
+
+
+async def _give_up_pending(context: RunContext, job: Job) -> str:
+    """The budget ran out while the row sat pending after reconcile."""
+    await tx.apply(context.sessions, tx.Change(
+        run_id=context.run_id,
+        op_id=job.op_id,
+        event=vocab.BUDGET_EXHAUSTED,
+        from_status='pending',
+        to_status='failed',
+        ts=context.now(),
+        fields={'reason': 'retry_budget_exhausted'},
+    ))
+    return 'failed'
 
 
 def _notify_rate_limited(context: RunContext, reply: api.Reply) -> None:

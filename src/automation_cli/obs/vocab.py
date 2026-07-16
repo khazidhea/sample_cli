@@ -16,6 +16,10 @@ ATTEMPT_REJECTED = 'attempt.rejected'
 ATTEMPT_TIMEOUT = 'attempt.timeout'
 BUDGET_EXHAUSTED = 'budget.exhausted'
 RETRY_MATCHED = 'retry.matched'
+RECONCILE_LOOKUP = 'reconcile.lookup'
+RECONCILE_FOUND = 'reconcile.found'
+RECONCILE_NOT_FOUND = 'reconcile.not_found'
+RECONCILE_UNAVAILABLE = 'reconcile.unavailable'
 
 # Narration (stderr, may evolve)
 NARRATE_BATCH_ACCEPTED = 'batch.accepted'
@@ -29,3 +33,5 @@ NARRATE_RETRY_BACKOFF = 'retry.backoff'
 NARRATE_RATELIMIT_PAUSE = 'ratelimit.pause'
 NARRATE_RATELIMIT_ADAPT = 'ratelimit.adapt'
 NARRATE_RETRY_MATCHED = RETRY_MATCHED
+NARRATE_RECONCILE_ERROR = 'reconcile.error'
+NARRATE_JOB_PARKED = 'job.parked'

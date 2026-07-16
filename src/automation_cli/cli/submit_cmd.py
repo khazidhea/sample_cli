@@ -53,6 +53,10 @@ RateFlag = Annotated[str, typer.Option(
     '--rate',
     help='Starting pace; halves on 429.',
 )]
+ReconcileAttemptsFlag = Annotated[int, typer.Option(
+    '--reconcile-attempts',
+    help='GET-by-key budget per ambiguous row; spent means parked.',
+)]
 
 
 def submit(
@@ -66,6 +70,7 @@ def submit(
     backoff_base: BackoffBaseFlag = '500ms',
     timeout: TimeoutFlag = '10s',
     rate: RateFlag = '10/s',
+    reconcile_attempts: ReconcileAttemptsFlag = 3,
     name: Annotated[str | None, typer.Option('--name')] = None,
     type_: Annotated[str | None, typer.Option('--type')] = None,
     region: Annotated[str | None, typer.Option('--region')] = None,
@@ -88,6 +93,7 @@ def submit(
         backoff_base=units.parse_duration(backoff_base),
         timeout=units.parse_duration(timeout),
         rate=units.parse_rate(rate),
+        reconcile_attempts=reconcile_attempts,
     )
     argv = json.dumps(
         {'command': 'submit', 'flags': dataclasses.asdict(opts)},
