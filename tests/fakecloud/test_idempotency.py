@@ -31,6 +31,25 @@ def test_replay_returns_stored_instance_not_a_new_one():
     assert replay.json()['instance_id'] == first.json()['instance_id']
 
 
+def test_lookup_by_key_finds_created_instance():
+    client = TestClient(create_app(seed=42))
+
+    created = post_instance(client)
+    found = client.get('/v1/instances', params={'key': KEY})
+
+    assert found.status_code == 200
+    assert found.json()['instance_id'] == created.json()['instance_id']
+    assert found.json()['state'] == 'running'
+
+
+def test_lookup_of_unknown_key_is_404():
+    client = TestClient(create_app(seed=42))
+
+    missing = client.get('/v1/instances', params={'key': 'never-used'})
+
+    assert missing.status_code == 404
+
+
 def test_replay_does_not_consume_the_names_next_ordinal():
     client = TestClient(create_app(seed=42))
 

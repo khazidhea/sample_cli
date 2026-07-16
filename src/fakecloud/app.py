@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import FastAPI, Header, Response
+from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel
 
 from fakecloud.store import Instance, Store
@@ -45,5 +45,15 @@ def create_app(seed: int) -> FastAPI:
             fingerprint=request.fingerprint(),
         )
         return _instance_body(instance)
+
+    @app.get('/v1/instances')
+    async def lookup_instance(key: str) -> dict[str, str | bool]:
+        record = store.lookup_key(key)
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f'no instance recorded for key {key}',
+            )
+        return _instance_body(record.instance)
 
     return app
