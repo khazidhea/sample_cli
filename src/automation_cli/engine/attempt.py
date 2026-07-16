@@ -93,11 +93,11 @@ async def _resolve_ambiguity(
     """
     await _record_ambiguous(context, job, reply)
     answer = await reconcile.resolve(context, job, tuning)
-    if answer == status.PENDING:
+    if answer is reconcile.Verdict.RETRY:
         return _CONTINUE
-    if answer == 'parked':
+    if answer is reconcile.Verdict.PARKED:
         return 'unresolved'
-    return answer
+    return status.SUCCEEDED
 
 
 async def _give_up_pending(context: RunContext, job: Job) -> str:

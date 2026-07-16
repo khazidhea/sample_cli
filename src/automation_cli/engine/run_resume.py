@@ -54,10 +54,10 @@ async def _work_through(
         for job in plan.ambiguous
     ])
     for job, answer in zip(plan.ambiguous, answers, strict=True):
-        if answer == status.PENDING:
+        if answer is reconcile.Verdict.RETRY:
             job.status = status.PENDING
             to_submit.append(job)
-        elif answer == 'parked':
+        elif answer is reconcile.Verdict.PARKED:
             counts['unresolved'] += 1
         else:
             counts[status.SUCCEEDED] += 1

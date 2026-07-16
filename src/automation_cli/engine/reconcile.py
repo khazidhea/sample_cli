@@ -1,3 +1,4 @@
+from enum import Enum
 from http import HTTPStatus
 
 from automation_cli.cli.options import TuningOpts
@@ -12,16 +13,28 @@ _FOUND = HTTPStatus.OK
 _BACKOFF_CAP = 30.0
 
 
+class Verdict(Enum):
+    """What reconcile concluded — and what the caller does next.
+
+    The row's own transition already happened in here; the verdict
+    only says whether to resubmit, stop, or move on.
+    """
+
+    SETTLED = 'settled'
+    RETRY = 'retry'
+    PARKED = 'parked'
+
+
 async def resolve(
     context: RunContext,
     job: Job,
     tuning: TuningOpts,
-) -> str:
+) -> Verdict:
     """Ask the server what an ambiguous row's outcome really was.
 
-    found -> succeeded, no resubmit; 404 -> pending, retry safe;
-    can't ask -> parked, still ambiguous. Lookups are journaled
-    but never increment attempts.
+    found -> SETTLED: succeeded, no resubmit; 404 -> RETRY: back
+    to pending, same key; can't ask -> PARKED, still ambiguous.
+    Lookups are journaled but never increment attempts.
     """
     attempt = 0
     while attempt < tuning.reconcile_attempts:
@@ -29,14 +42,14 @@ async def resolve(
         reply = await _lookup_once(context, job, attempt, tuning)
         if reply.status == _FOUND:
             await _record_found(context, job, reply)
-            return status.SUCCEEDED
+            return Verdict.SETTLED
         if reply.status == HTTPStatus.NOT_FOUND:
             await _record_not_found(context, job)
-            return status.PENDING
+            return Verdict.RETRY
         if attempt < tuning.reconcile_attempts:
             await _wait_between_lookups(context, attempt, tuning)
     await _record_parked(context, job, tuning.reconcile_attempts)
-    return 'parked'
+    return Verdict.PARKED
 
 
 async def _lookup_once(
