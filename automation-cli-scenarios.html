@@ -1,3 +1,8 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>automation-cli — Scenario Playbook</title>
 <style>
   :root{
@@ -70,9 +75,9 @@
   .part h2{font-size:26px; margin:8px 0 6px; font-weight:650}
   .part p{color:var(--muted); margin:0; max-width:70ch}
 
-  .fiction-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px}
-  @media (max-width:820px){ .fiction-grid{grid-template-columns:1fr} }
-  .card{background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:18px 20px}
+  .fiction-grid{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; margin-bottom:16px}
+  @media (max-width:820px){ .fiction-grid{grid-template-columns:minmax(0,1fr)} }
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:18px 20px; min-width:0}
   .card h3{margin:0 0 8px; font-size:14px; font-weight:650}
   .card h3 .mono{color:var(--accent-ink)}
   .card p{margin:0 0 10px; font-size:14px; color:var(--muted)}
@@ -83,6 +88,9 @@
     font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.88em;
     background:var(--chip-bg); border:1px solid var(--line); border-radius:3px; padding:1px 5px;
   }
+  /* long unbreakable mono tokens (JSONL samples, keys) must wrap, not widen the page */
+  .card ul.mono li{overflow-wrap:anywhere}
+  li code, p code, td code{overflow-wrap:anywhere}
 
   table{width:100%; border-collapse:collapse; background:var(--surface); border:1px solid var(--line); border-radius:6px; overflow:hidden; font-size:14px}
   .tablewrap{overflow-x:auto; border-radius:6px}
@@ -179,13 +187,15 @@
 
   footer{margin-top:64px; padding-top:20px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; max-width:72ch}
 </style>
+</head>
+<body>
 
 <div class="wrap">
 
 <header class="masthead">
-  <div class="eyebrow">Paid technical assessment · working spec · v2</div>
+  <div class="eyebrow">Paid technical assessment · working spec · v3</div>
   <h1><span class="cmdname">automation-cli</span> — scenario playbook</h1>
-  <p class="lede"><strong>The fiction:</strong> automation-cli is a batch provisioning client for <strong>fakecloud</strong>, a simulated cloud API (a separate binary in the same repo) that creates compute instances — and misbehaves on purpose. Eighteen scripted scenarios, ordered from everything-works to genuinely-hard, each with the exact command, expected output, the resulting <code>state.db</code> contents, and a sequence diagram of what traveled where.</p>
+  <p class="lede"><strong>The fiction:</strong> automation-cli is a batch provisioning client for <strong>fakecloud</strong>, a simulated cloud API (a separate binary in the same repo) that creates compute instances — and misbehaves on purpose. Eighteen scripted scenarios, ordered from everything-works to genuinely-hard, each with the exact command, expected output, the resulting <code>state.db</code> contents (when the scenario changes any — S4 and S17 are pure reads, and S5 never even opens the file), and a sequence diagram of what traveled where.</p>
   <nav class="toc" aria-label="Scenario index">
     <div class="toc-row"><span class="toc-t">I · Everything works</span>
       <a href="#s1">S1 happy path</a><a href="#s2">S2 batch</a><a href="#s3">S3 re-run skip</a><a href="#s4">S4 inspect a job</a></div>
@@ -206,11 +216,12 @@
   <div class="fiction-grid">
     <div class="card">
       <h3>The service — <span class="mono">fakecloud</span></h3>
-      <p>A fake cloud provisioning API with injectable failures. Seeded RNG makes every demo reproducible.</p>
+      <p>A fake cloud provisioning API with injectable failures. Seeded RNG makes every demo reproducible — and instance ids are a deterministic function of (instance name, seed, that name's create ordinal), not of request order, so web-01's first create is <code>i-0f3a9c</code> in every scenario that creates it, however many retries or reorderings the run saw — and a deliberate <em>second</em> create of the same name (<code>--force</code>, S3) draws the name's next id instead of colliding.</p>
       <ul class="mono">
         <li><span class="c-accent">POST</span> /v1/instances — create instance (honors <code>Idempotency-Key</code>)</li>
         <li><span class="c-accent">GET</span>&nbsp; /v1/instances?key=… — look up by idempotency key</li>
-        <li>Failure dials: 500s, latency, 429 + Retry-After, create-then-drop, fail-after-create</li>
+        <li>Failure dials: 500s, latency, 429 + Retry-After, create-then-drop, fail-after-create — plus a per-name fault script for exact, deterministic replays</li>
+        <li>Key contract: keys are durable and never expire (S10 · S13); the key and the create commit atomically, and concurrent requests on one key are serialized — the loser is replayed, never executed twice (S13). <span class="c-accent">GET</span> by key is read-after-write consistent, so a 404 means "not processed <em>as of this instant</em>" (S11 · S15) — and if a timed-out original were still crawling in, it would collide with the retry on the key and be replayed, not doubled. Reusing a key with a <em>different</em> payload is a terminal 409 conflict, never a replay — the CLI can't hit that (keys are minted per payload hash), but the contract closes the hole</li>
       </ul>
     </div>
     <div class="card">
@@ -218,8 +229,9 @@
       <p>One instance request per line. The CLI hashes each payload for dedup and assigns a persistent idempotency key.</p>
       <ul class="mono">
         <li>{"name":"web-01","type":"c5.large","region":"eu-west-1","image":"ubuntu-24.04"}</li>
-        <li>One line = one job; the payload hash is the job's identity (dedup key)</li>
-        <li>Every job gets a persistent idempotency key before anything is sent</li>
+        <li>One line = one job; the payload hash — SHA-256 over RFC 8785-canonicalized JSON, strings NFC-normalized first (JCS fixes key order and whitespace but deliberately preserves unicode form — the NFC pass is ours), so neither formatting nor unicode form changes identity (an extra field does) — is its dedup key; each submission of a hash is an <em>operation</em> with its own op_id</li>
+        <li>A name may recur across lines only with an identical payload — one name carrying two <em>different</em> payloads in one file is rejected at validation (S5), because the name is the logical-job identity (S7)</li>
+        <li>Every operation gets a persistent idempotency key before anything is sent</li>
       </ul>
     </div>
   </div>
@@ -230,29 +242,35 @@
       <h3><span class="mono">automation-cli</span> — global flags, valid on every subcommand</h3>
       <div class="tablewrap"><table>
         <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
-        <tr><td><code>--endpoint</code></td><td class="num">http://localhost:8080</td><td>service URL; env <code>AUTOMATION_ENDPOINT</code>, flag wins</td></tr>
-        <tr><td><code>--state-file</code></td><td class="num">./automation.db</td><td>SQLite state (WAL mode), created on first run</td></tr>
+        <tr><td><code>--endpoint</code></td><td class="num">http://localhost:8080</td><td>service URL; env <code>AUTOMATION_ENDPOINT</code>, flag wins. The state file records the endpoint it was created against (in <code>meta</code>) and refuses a mismatch (exit 2; endpoints are compared normalized — scheme/host lowercased, default port dropped, trailing slash trimmed — and <code>localhost</code> ≠ <code>127.0.0.1</code> on purpose) — dedup identity is per service, so one db can never wrongly "skip" a job meant for a different endpoint</td></tr>
+        <tr><td><code>--state-file</code></td><td class="num">./state.db</td><td>SQLite state (WAL mode; a local disk on this one machine — never a network mount), created on first run</td></tr>
         <tr><td><code>--log-file</code></td><td class="num">stderr</td><td>where the JSON event stream goes</td></tr>
-        <tr><td><code>--output</code></td><td class="num">text</td><td><code>text</code> | <code>json</code> — format of the result on stdout</td></tr>
+        <tr><td><code>--output</code></td><td class="num">text</td><td><code>text</code> | <code>json</code> — format of the result on stdout (for <code>status</code> the matched row(s), S4; for <code>submit</code>/<code>resume</code> the final summary object)</td></tr>
       </table></div>
     </div>
     <div class="card">
       <h3><span class="mono">automation-cli submit</span> — register &amp; provision jobs</h3>
       <div class="tablewrap"><table>
         <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
-        <tr><td><code>--input</code></td><td class="num">—</td><td>JSONL file of jobs; or one inline job via <code>--name --type --region --image</code></td></tr>
+        <tr><td><code>--input</code></td><td class="num">—</td><td>JSONL file of jobs — mutually exclusive with the inline-job flags (exit 2 if both are given)</td></tr>
+        <tr><td><code>--name --type --region --image</code></td><td class="num">—</td><td>one inline job; all four are required together when <code>--input</code> is absent</td></tr>
         <tr><td><code>--concurrency</code></td><td class="num">4</td><td>max in-flight requests</td></tr>
         <tr><td><code>--rate</code></td><td class="num">10/s</td><td>starting pace; halves on 429 (S9)</td></tr>
-        <tr><td><code>--max-attempts</code></td><td class="num">5</td><td>retry budget per job, <em>per run</em> (S10)</td></tr>
+        <tr><td><code>--max-attempts</code></td><td class="num">5</td><td>retry budget per job, <em>per run</em> — a new run gets a fresh budget; the journal still keeps the cumulative attempt count (S8 · S10)</td></tr>
         <tr><td><code>--timeout</code></td><td class="num">10s</td><td>per request</td></tr>
-        <tr><td><code>--force</code></td><td class="num">off</td><td>resubmit an already-succeeded payload with a fresh key</td></tr>
+        <tr><td><code>--backoff-base</code></td><td class="num">500ms</td><td>first retry delay; doubles per attempt, capped at 30s, ±25% jitter (S8)</td></tr>
+        <tr><td><code>--drain-grace</code></td><td class="num">5s</td><td>on SIGINT/SIGTERM, how long in-flight requests may finish before being marked ambiguous (S14)</td></tr>
+        <tr><td><code>--reconcile-attempts</code></td><td class="num">3</td><td>GET-by-key budget per ambiguous row, same backoff schedule; spent → parked, exit 4 (S18)</td></tr>
+        <tr><td><code>--stale-after</code></td><td class="num">60s</td><td>heartbeat age past which another process may declare a run dead and reclaim its rows (S15 · S16)</td></tr>
+        <tr><td><code>--force</code></td><td class="num">off</td><td>resubmit an already-succeeded payload as a <em>new operation</em> — fresh op_id and key; the old row is kept, marked <code>superseded_by</code> the new op, so later dedup answers from the new row (S3). Inline-job form only — <code>--force</code> with <code>--input</code> is a usage error (exit 2): forcing is a per-job decision, and re-provisioning a whole file is never one decision</td></tr>
       </table></div>
     </div>
     <div class="card">
-      <h3><span class="mono">automation-cli status [job]</span> — read state; never mutates</h3>
+      <h3><span class="mono">automation-cli status [job]</span> — read state; never writes a row, not even in <code>runs</code> (opened read-only)</h3>
+      <p><code>[job]</code> selects by name, payload hash, key, or op id. A name (S7 creates such a pair) or a <code>--force</code>-repeated hash (S3) can match several operations — those list them all, newest first, live row flagged; key and op id always address exactly one.</p>
       <div class="tablewrap"><table>
         <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
-        <tr><td><code>--attention</code></td><td class="num">off</td><td>show only failed · ambiguous · stale in_flight (S17)</td></tr>
+        <tr><td><code>--attention</code></td><td class="num">off</td><td>show only failed · ambiguous · stale in_flight · orphaned pending (S17)</td></tr>
         <tr><td><code>--verify</code></td><td class="num">off</td><td>cross-check the server by idempotency key, report drift (S4)</td></tr>
         <tr><td><code>--history</code></td><td class="num">off</td><td>full event journal for the job — every transition, with the run that caused it (S4, S10)</td></tr>
         <tr><td><code>--fail-if-any</code></td><td class="num">off</td><td>exit 1 when the attention list is non-empty — for cron/CI (S17)</td></tr>
@@ -260,36 +278,40 @@
     </div>
     <div class="card">
       <h3><span class="mono">automation-cli resume</span> — finish what a previous run left</h3>
-      <p>No flags of its own — accepts submit's tuning flags (<code>--concurrency</code>, <code>--rate</code>, <code>--max-attempts</code>, <code>--timeout</code>). Reconciles <code>ambiguous</code> and stale <code>in_flight</code> rows first, then submits everything <code>pending</code>. Used after <code>^C</code> (S14), crashes (S15), and parked jobs (S18).</p>
+      <p>Accepts submit's tuning and recovery flags (<code>--concurrency</code>, <code>--rate</code>, <code>--max-attempts</code>, <code>--timeout</code>, <code>--backoff-base</code>, <code>--reconcile-attempts</code>, <code>--drain-grace</code>, <code>--stale-after</code>) plus an optional scope: <code>resume [job]</code> takes the same selectors as <code>status</code>, and <code>--input file.jsonl</code> limits the sweep to that file's payload hashes. Unscoped, it processes <em>every</em> <code>ambiguous</code>, stale <code>in_flight</code>, and <code>pending</code> row in the state file — fine for a per-batch db; on a long-lived operator db (S17) scope it, or an old parked operation may be resurrected by accident. Reconciles <code>ambiguous</code> and stale <code>in_flight</code> rows first, then submits everything <code>pending</code>. Used after <code>^C</code> (S14), crashes (S15), and parked jobs (S18).</p>
     </div>
   </div>
 
-  <div class="label" style="margin-top:18px">fakecloud — the simulated service; a separate binary that must be running for every scenario</div>
+  <div class="label" style="margin-top:18px">fakecloud — the simulated service; a separate binary. The launch below shows its soak-test dress — the scripted scenarios instead run it with zero probability dials (S10's first half deliberately runs while it's down)</div>
   <pre class="term"><span class="p">$</span> fakecloud --port 8080 --seed 42 \
     --fail-rate 0.25 --rate-limit 5/s --drop-after-create 0.10 --fail-after-create 0.05
 <span class="dim">{"ts":"2026-07-15T09:13:40Z","level":"info","event":"fakecloud.start","addr":":8080","seed":42}</span></pre>
-  <p class="section-sub" style="margin-top:10px"><code>--seed</code> makes every failure sequence reproducible · <code>--fail-rate</code> share of plain 500s (S8) · <code>--rate-limit</code> the hidden 429 threshold (S9) · <code>--drop-after-create</code> creates the instance, then kills the connection (S12) · <code>--fail-after-create</code> creates the instance, then returns 500 (S13).</p>
+  <p class="section-sub" style="margin-top:10px"><code>--seed</code> makes every failure sequence reproducible · <code>--fail-rate</code> share of plain 500s (S8) · <code>--rate-limit</code> the hidden 429 threshold (S9) · <code>--drop-after-create</code> creates the instance, then kills the connection (S12) · <code>--fail-after-create</code> creates the instance, then returns 500 (S13) · <code>--latency-ms</code> slows every reply (S16 uses 2000). The probability dials are for soak testing; the scripted scenarios pin behavior exactly instead: <code>--script faults.jsonl</code> matches requests by instance name (or by <code>lookup:&lt;key&gt;</code> for the GET endpoint) and forces the named fault — <code>http_500</code> (S8), <code>stall_before_create</code> (S11 · S15), <code>drop_response_after_create</code> (S12), <code>fail_after_create</code> (S13), <code>delay_response_after_create</code> (S14 · S15), <code>stall_before_create</code> plus lookup <code>503</code> (S18) — which is what lets each scenario replay as a deterministic integration test. Every scenario transcript therefore runs fakecloud with <em>all probability dials at zero</em>; only the seed, the scenario's script (noted in its command block), and the two explicitly deterministic dials — S9's <code>--rate-limit 5/s</code>, S16's <code>--latency-ms 2000</code> — are set.</p>
+  <p class="section-sub" style="margin-top:10px"><strong>Scenario state:</strong> every scenario starts from a fresh <code>state.db</code> and a freshly restarted fakecloud (same seed, probability dials zero, its own fault script) unless it says otherwise — S3 and S4 continue S2, S7 continues S6, S14/S15 resume their own first halves, and S10, S18, and S17 share one longer-lived operator db that has also absorbed routine, unscripted batches (that's where S17's 41 jobs come from). Document order is pedagogical; that db's chronology is: S10's failing run (10:14) → S18 (10:52) → S17's triage, which therefore still sees web-09 <code>failed</code> and node-11 freshly parked → S10's recovering re-run (12:20). Fresh starts are why S8 can replay S2's input file: same inputs + same seeds ⇒ same hashes, keys, and ids — S8's script changes only db-01's first two replies, and name-derived instance ids don't shift with retry counts or completion order. And because every fresh start also restarts the harness's fake clock, timestamps are per-universe, not one global timeline — S8's 09:15 deliberately shadows S2's, and S9's 09:17 doesn't mean it "ran before" S7's 10:08; only the shared operator db carries one continuous chronology.</p>
 </section>
 
 <section class="block" id="statemodel">
   <h2 class="section-title">Architecture — one SQLite file is the CLI's whole memory</h2>
-  <p class="section-sub">The CLI process holds nothing <em>in memory that matters</em>: between (and even during) runs, every durable fact — jobs, attempts, outcomes, invocations — lives on disk in <code>--state-file</code>, in three tables. <code>jobs</code> holds the <em>current</em> state (fast queries, atomic claims); <code>events</code> is an append-only journal of every transition; <code>runs</code> records every CLI invocation with its full argv, so each event points back to the exact command that caused it. Every status change appends the event and updates the snapshot <strong>in one transaction</strong> — journal and snapshot can never disagree. Kill the process at any instant; the next run reads the same truth from disk.</p>
+  <p class="section-sub">The CLI process holds nothing <em>in memory that matters</em>: between (and even during) runs, every durable fact — operations, attempts, outcomes, invocations — lives on disk in <code>--state-file</code>. The file — and every process that touches it — lives on one machine by design (SQLite doesn't coordinate over network filesystems), which is also what makes the liveness checks below provable rather than heuristic. Four tables: <code>jobs</code> holds the <em>current</em> state, one row per operation (fast queries, atomic claims); <code>events</code> is an append-only journal of every transition; <code>runs</code> records every <em>state-changing</em> invocation: each <code>submit</code> or <code>resume</code> inserts its row up front with the full argv, touches its <code>heartbeat_at</code> every ~10&nbsp;s while the process lives (how other processes detect a dead or wedged run, S15 · S16), and finalizes it with <code>finished_at</code> + <code>exit_code</code> as the process's last write — the sanctioned in-place updates outside <code>jobs</code>. <code>status</code> inserts nothing, ever: it opens the db read-only and leaves no trace. And a one-row <code>meta</code> table pins <code>schema_version</code>, <code>created_at</code>, and the endpoint the file was created against — the record behind the exit-2 mismatch check. Usage errors don't get even that far: exit 2 with nothing written (S5 never opens the file at all; the endpoint-mismatch case reads <code>meta</code> but writes nothing). Each event points back to the exact command that caused it. Every status change appends the event and updates the snapshot <strong>in one transaction</strong> — journal and snapshot can never disagree. Kill the process at any instant; the next run reads the same truth from disk. And the state layer's own failures are a designed-for class, not an afterthought: <code>busy_timeout=5s</code> absorbs ordinary contention (S16); disk-full, corruption, or a failed schema migration abort the run with a plain error — exit 2 if nothing was touched yet, exit 1 otherwise — and the one-transaction discipline means an aborted write can't leave journal and snapshot disagreeing. One accepted cost: <code>events</code> grows without bound — append-only forever <em>is</em> the audit guarantee, and at this tool's scale that's the right trade; compacting a years-old operator db is a README trade-off, not a built feature.</p>
+  <p class="section-sub"><strong>Two event vocabularies, on purpose.</strong> The stderr stream narrates the run for humans and log pipelines — <code>job.accepted</code>, <code>job.state</code> (every from→to), <code>http.request</code>/<code>http.response</code> — and its wording may evolve between versions. The <code>events</code> journal records canonical transitions — <code>job.registered</code>, <code>attempt.started</code>, <code>attempt.ok</code>, <code>retry.matched</code> — and is the stable surface the integration tests assert against. Where both streams state the same durable fact, the name is deliberately identical (<code>attempt.failed</code>, <code>retry.backoff</code>, <code>retry.matched</code>, the <code>reconcile.*</code> family). stderr is disposable; the journal is not — the story survives even if the logs are long gone (S4). One reading note: the transcripts below abbreviate for width — timestamps drop the date and most events omit <code>run_id</code>/<code>op_id</code>; on the wire every stderr line carries the full RFC 3339 <code>ts</code> plus both ids, so lines correlate unambiguously even across same-named operations and concurrent runs (S16).</p>
 
-  <div class="label">Schema — a snapshot plus two journals</div>
+  <div class="label">Schema — a snapshot plus two journals (the one-row <code>meta</code> table isn't drawn)</div>
   <div class="schema-card">
-  <svg viewBox="0 0 660 234" role="img" aria-label="Database schema: runs and events are append-only journals, jobs is the current-state snapshot; events reference runs and jobs; jobs.claimed_by_run references runs">
-    <text class="tbadge" x="99" y="34" text-anchor="middle">every CLI invocation</text>
+  <svg viewBox="0 0 660 258" role="img" aria-label="Database schema: runs holds one row per invocation, events is an append-only journal, jobs is the current-state snapshot keyed by op_id; events reference runs and jobs; jobs.claimed_by_run references runs">
+    <text class="tbadge" x="99" y="34" text-anchor="middle">every submit / resume run</text>
     <text class="tbadge" x="334" y="34" text-anchor="middle">every transition, forever</text>
-    <text class="tbadge" x="564" y="34" text-anchor="middle">current state · 1 row per job</text>
+    <text class="tbadge" x="564" y="34" text-anchor="middle">current state · 1 row per operation</text>
 
-    <rect class="tbox" x="14" y="48" width="170" height="88" rx="4"/>
+    <rect class="tbox" x="14" y="48" width="170" height="128" rx="4"/>
     <rect class="thead" x="14" y="48" width="170" height="20"/>
     <text class="ttitle" x="22" y="62">runs</text>
-    <text class="tbadge" x="176" y="62" text-anchor="end">append-only</text>
+    <text class="tbadge" x="176" y="62" text-anchor="end">1 row / write run</text>
     <text class="tcol" x="22" y="81"><tspan class="tpk">run_id ⚷</tspan></text>
-    <text class="tcol" x="22" y="98">started · finished_at</text>
+    <text class="tcol" x="22" y="98">started_at · finished_at</text>
     <text class="tcol" x="22" y="115">argv + flags (json)</text>
-    <text class="tcol" x="22" y="132">exit_code</text>
+    <text class="tcol" x="22" y="132">pid · pid_start</text>
+    <text class="tcol" x="22" y="149">heartbeat_at <tspan class="tmut">~10 s</tspan></text>
+    <text class="tcol" x="22" y="166">exit_code <tspan class="tmut">set at exit</tspan></text>
 
     <rect class="tbox" x="236" y="48" width="196" height="122" rx="4"/>
     <rect class="thead" x="236" y="48" width="196" height="20"/>
@@ -297,50 +319,56 @@
     <text class="tbadge" x="424" y="62" text-anchor="end">append-only</text>
     <text class="tcol" x="244" y="81"><tspan class="tpk">event_id ⚷</tspan></text>
     <text class="tcol" x="244" y="98">run_id <tspan class="tmut">→ runs</tspan></text>
-    <text class="tcol" x="244" y="115">job_hash <tspan class="tmut">→ jobs</tspan></text>
+    <text class="tcol" x="244" y="115">op_id <tspan class="tmut">→ jobs</tspan></text>
     <text class="tcol" x="244" y="132">ts · event</text>
     <text class="tcol" x="244" y="149">from_status → to_status</text>
     <text class="tcol" x="244" y="166">detail <tspan class="tmut">(http, latency…)</tspan></text>
 
-    <rect class="tbox" x="482" y="48" width="164" height="139" rx="4"/>
+    <rect class="tbox" x="482" y="48" width="164" height="196" rx="4"/>
     <rect class="thead" x="482" y="48" width="164" height="20"/>
     <text class="ttitle" x="490" y="62">jobs</text>
     <text class="tbadge" x="638" y="62" text-anchor="end">snapshot</text>
-    <text class="tcol" x="490" y="81"><tspan class="tpk">hash ⚷</tspan> <tspan class="tmut">= identity</tspan></text>
-    <text class="tcol" x="490" y="98">name · payload</text>
-    <text class="tcol" x="490" y="115">key <tspan class="tmut">idempotency</tspan></text>
-    <text class="tcol" x="490" y="132">status · attempts</text>
-    <text class="tcol" x="490" y="149">instance_id</text>
-    <text class="tcol" x="490" y="166">reason</text>
-    <text class="tcol" x="490" y="183">claimed_by_run <tspan class="tmut">→ runs</tspan></text>
+    <text class="tcol" x="490" y="81"><tspan class="tpk">op_id ⚷</tspan></text>
+    <text class="tcol" x="490" y="98">hash <tspan class="tmut">dedup · 1 live/hash</tspan></text>
+    <text class="tcol" x="490" y="115">name · payload</text>
+    <text class="tcol" x="490" y="132">key <tspan class="tmut">idempotency</tspan></text>
+    <text class="tcol" x="490" y="149">status · attempts</text>
+    <text class="tcol" x="490" y="166">instance_id · reason</text>
+    <text class="tcol" x="490" y="183">reconciled · replayed</text>
+    <text class="tcol" x="490" y="200">superseded_by <tspan class="tmut">→ jobs</tspan></text>
+    <text class="tcol" x="490" y="217">claimed_by_run <tspan class="tmut">→ runs</tspan> · epoch</text>
+    <text class="tcol" x="490" y="234">updated_at</text>
 
     <line class="fk" x1="236" y1="94" x2="192" y2="94"/>
     <polygon class="fkh" points="184,94 192,90.5 192,97.5"/>
     <line class="fk" x1="432" y1="111" x2="474" y2="111"/>
     <polygon class="fkh" points="482,111 474,107.5 474,114.5"/>
-    <path class="fk" d="M482,179 L98,179 L98,144" fill="none"/>
-    <polygon class="fkh" points="98,136 94.5,144 101.5,144"/>
+    <path class="fk" d="M482,213 L98,213 L98,184" fill="none"/>
+    <polygon class="fkh" points="98,176 94.5,184 101.5,184"/>
   </svg>
-  <p class="dia-cap" style="margin:12px 6px 2px">Invariants, checked in tests: <code>fold(events) == jobs.status</code> — the snapshot is a materialized view of the journal; <code>attempts == COUNT(attempt.started events)</code> — cumulative across runs for free.</p>
+  <p class="dia-cap" style="margin:12px 6px 2px">Invariants, checked in tests: <code>fold(events) == jobs.status</code> — the snapshot is a materialized view of the journal; <code>attempts == COUNT(attempt.started events)</code> — POST attempts only, cumulative across runs for free. Reconcile lookups are journaled but never increment <code>attempts</code> (S12 · S18). The payload <code>hash</code> is the dedup key; <code>op_id</code> is the row's identity, so <code>--force</code> (S3) and a corrected payload (S7) create new rows without overwriting history. A partial unique index — one <em>live</em> (non-superseded) row per <code>hash</code> — makes registration race-safe: two runs inserting the same payload inside <code>BEGIN IMMEDIATE</code> can't both win; the loser adopts the winner's row and key (S16). <code>superseded_by</code> stores the superseding operation's <code>op_id</code> — which, with <code>key</code>, is one of the two always-unique selectors (S7). <code>claim_epoch</code> (the "epoch" above) is the fencing token: reclaiming a stale row bumps it, and every worker write is conditional on the <code>(claimed_by_run, claim_epoch)</code> it claimed with, so a process that lost its claim matches zero rows forever after (S15 · S16). Not drawn: the one-row <code>meta</code> table — <code>schema_version</code> · endpoint · <code>created_at</code>. Hashes and keys are shown truncated (6 and 8 chars) throughout for readability — the real values are the payload's full SHA-256 and a 26-char ULID.</p>
   </div>
 
   <div class="label" style="margin-top:18px">Job lifecycle — every status and every way out of it</div>
   <pre class="state"><span class="dim">insert</span> ──▶ pending ──▶ in_flight ──▶ <span class="ok">succeeded ✓</span>   <span class="dim">terminal · shields re-runs from double-submit (S3)</span>
                           │
-                          ├──▶ <span class="err">failed ✗</span>      <span class="dim">4xx or retry budget spent · re-running submit retries it, same key (S7 · S10)</span>
+                          ├──▶ pending       <span class="dim">retryable reply — 500 · refused · 429: attempt.failed, backoff, attempt again (S8 · S9 · S10)</span>
                           │
-                          └──▶ <span class="ambig">ambiguous ?</span>   <span class="dim">timeout · lost reply · crash — resolved by asking the server (GET by key):</span>
+                          ├──▶ <span class="err">failed ✗</span>      <span class="dim">4xx or retry budget spent (S6 · S10)</span>
+                          │      <span class="dim">└─ re-submitting the same payload: retry.matched ──▶ pending, same key (S10)</span>
+                          │
+                          └──▶ <span class="ambig">ambiguous ?</span>   <span class="dim">timeout · lost reply · drain timeout at shutdown (S14) · stale in_flight after a crash (S15) — resolved by asking the server (GET by key):</span>
                                  <span class="dim">├─ found      ──▶</span> <span class="ok">succeeded</span><span class="dim">, no resubmit (S12)</span>
-                                 <span class="dim">├─ 404        ──▶  pending — retry proven safe (S11)</span>
-                                 <span class="dim">└─ can't ask  ──▶</span>  <span class="ambig">stays ambiguous</span><span class="dim">, parked · exit 4 (S18)</span></pre>
+                                 <span class="dim">├─ 404        ──▶  pending — not recorded as of that read; same-key retry safe (S11)</span>
+                                 <span class="dim">└─ can't ask  ──▶</span>  <span class="ambig">stays ambiguous</span><span class="dim">, parked (reconcile budget spent) · exit 4 · resume re-asks (S18)</span></pre>
 
   <div class="label" style="margin-top:18px">What each status means — a status is just a position in the event journal</div>
   <div class="tablewrap"><table>
     <tr><th>Status</th><th>In the journal</th><th>It means</th><th>On crash / recovery</th></tr>
     <tr>
       <td class="num c-accent">pending</td>
-      <td><code>job.registered</code>, no <code>attempt.started</code> yet</td>
-      <td>Recorded locally, key minted — <strong>provably nothing sent</strong>. Jobs wait here in the batch queue: behind <code>--concurrency</code> slots, <code>--rate</code> pacing, 429 pauses.</td>
+      <td>latest event is <code>job.registered</code>, <code>attempt.failed</code>, <code>reconcile.not_found</code>, or <code>retry.matched</code></td>
+      <td>Nothing is unanswered on the wire, and sending is <strong>safe</strong>: either nothing had happened server-side as of the last look (never sent, connection refused, 404 on reconcile), or an error reply was received — which does <em>not</em> prove the server did nothing (S13's 500 lands <em>after</em> the create), but the retry carries the same idempotency key, so the worst case is a harmless replay. Jobs wait here behind <code>--concurrency</code> slots, <code>--rate</code> pacing, 429 pauses, backoff timers.</td>
       <td>Just submit it — no network check needed (S15).</td>
     </tr>
     <tr>
@@ -359,11 +387,11 @@
       <td class="num c-err">failed</td>
       <td><code>attempt.rejected</code> (4xx) or <code>budget.exhausted</code></td>
       <td>Won't fix itself: bad payload, or the service was unreachable for the whole retry budget.</td>
-      <td>Re-running submit with the same payload retries it, same key (S7 · S10).</td>
+      <td>Re-running submit with the same payload retries it, same key (S10); a <em>corrected</em> payload becomes a new operation with a new key instead (S7).</td>
     </tr>
     <tr>
       <td class="num c-ambig">ambiguous</td>
-      <td><code>attempt.timeout</code> / <code>attempt.lost</code> / stale <code>in_flight</code></td>
+      <td><code>attempt.timeout</code> / <code>attempt.lost</code> / <code>drain.timeout</code> (S14) / stale <code>in_flight</code></td>
       <td>Outcome unknown — the request may or may not have been processed.</td>
       <td>Resolved only by asking: reconcile → found / 404 / parked (S11 · S12 · S18).</td>
     </tr>
@@ -380,13 +408,14 @@
   <p class="section-sub">Scripts and CI care about one integer. These five are the CLI's whole contract.</p>
   <div class="tablewrap"><table>
     <tr><th>Code</th><th>Meaning</th><th>Seen in</th></tr>
-    <tr><td class="num c-ok">0</td><td>Every job succeeded or was safely skipped as a duplicate</td><td>S1–S4, S7–S9, S11–S13</td></tr>
-    <tr><td class="num c-err">1</td><td>At least one job failed terminally (bad input, or retry budget spent); the rest completed</td><td>S6, S10</td></tr>
+    <tr><td class="num c-ok">0</td><td>Every job in the input succeeded or was safely skipped as a duplicate — and read commands that found nothing to alarm on</td><td>S1–S4, S7–S9, S11–S13, S16 · the resumes in S14–S15 · S10's 12:20 re-run · S17's plain listing</td></tr>
+    <tr><td class="num c-err">1</td><td>At least one job failed terminally (bad input, retry budget spent) — or a read command found what it alarms on: unknown job, <code>--verify</code> drift, <code>--fail-if-any</code></td><td>S4 (drift), S6, S10, S17</td></tr>
     <tr><td class="num c-warn">2</td><td>Usage or config error — nothing was submitted, nothing was written</td><td>S5</td></tr>
     <tr><td class="num c-ambig">3</td><td>Interrupted by signal — state saved, safe to <code>resume</code></td><td>S14</td></tr>
     <tr><td class="num c-ambig">4</td><td>Finished, but ≥1 job is stuck <code>ambiguous</code> (couldn't reconcile) — needs <code>resume</code> or a human</td><td>S18</td></tr>
   </table></div>
   <p class="section-sub" style="margin-top:12px">Only <code>0 = success</code> is a universal convention. We follow the loose Unix habits where they exist: <code>1</code> generic failure, <code>2</code> usage error (as in bash builtins). <code>3</code> and <code>4</code> are our own; the shell convention for death-by-SIGINT is <code>130</code> (128 + signal), but we exit <em>cleanly</em> after a handled interrupt, so small documented codes are the more honest signal.</p>
+  <p class="section-sub" style="margin-top:8px"><strong>Precedence — one run, one code:</strong> <code>2</code> (nothing ran) &gt; <code>3</code> (interrupted) &gt; <code>4</code> (ambiguous parked) &gt; <code>1</code> (failed) &gt; <code>0</code>. Interrupted outranks everything that ran — S14 exits 3 even though one job was ambiguous at flush, because <code>resume</code> will settle it. Ambiguous outranks failed because it's the one state that needs reconcile or a human rather than a plain re-run.</p>
 </section>
 
 <!-- ================= PART I ================= -->
@@ -417,8 +446,9 @@
 
 <span class="ok">✔ web-01</span>   c5.large · eu-west-1 · <span class="hl">i-0f3a9c</span>
 1 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
-      <div class="label">state.db after — all three tables</div>
+      <div class="label">state.db after — all four tables</div>
       <pre class="state"><span class="h">runs</span>    r_4h8n  09:14:02 → 09:14:02  <span class="dim">submit --name web-01 --type c5.large …</span>  exit 0
+<span class="h">meta</span>    schema 1 · endpoint http://localhost:8080 · created 09:14:02
 <span class="h">jobs</span>    web-01  9c1f42  01J2QK7M  <span class="ok">succeeded</span>  att 1  i-0f3a9c
 <span class="h">events</span>  r_4h8n  web-01  job.registered          → pending
         r_4h8n  web-01  attempt.started    pending → in_flight
@@ -428,7 +458,7 @@
         <li>CLI validates flags, records the run itself in <code>runs</code> (full argv — every event below points back to it), computes payload hash <code>9c1f42</code>, generates key <code>01J2QK7M</code>, and persists the job as <code>pending</code> — all before any network I/O.</li>
         <li>Right before sending, the row flips to <code>in_flight</code>: "bytes may be on the wire". If the process dies at any point after this, a later run knows a request may exist server-side.</li>
         <li><code>POST /v1/instances</code> carries the <code>Idempotency-Key</code> header; fakecloud replies <code>201</code> with an instance id, and the row lands on <code>succeeded</code>.</li>
-        <li>Machine-readable events go to stderr, the human summary to stdout. Rationale: stdout is reserved for the command's <em>result</em> (<code>--output json</code> prints there, S4); diagnostics on stderr can never corrupt a pipe. <code>--log-file</code> redirects events to a file.</li>
+        <li>Machine-readable events go to stderr, the human summary to stdout. Rationale: stdout is reserved for the command's <em>result</em> (<code>--output json</code> prints there, S4); diagnostics on stderr can never corrupt a pipe. <code>--log-file</code> redirects events to a file. Note the stderr names (<code>job.accepted</code>, <code>job.state</code>) are the narration vocabulary; the journal's canonical names appear in the state.db block below (see Architecture — two vocabularies, on purpose).</li>
       </ul>
     </div>
     <aside class="diagram"><div class="dia-card" data-seq="s1"></div>
@@ -482,7 +512,7 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
   <div class="sc-head">
     <div class="eyebrow">Scenario 3 · duplicate prevention, the easy half</div>
     <h2>Re-run the same input file — nothing is resubmitted</h2>
-    <p>Someone reruns yesterday's command, or a cron job fires twice. The payload-hash dedup layer answers from local state; fakecloud is never contacted.</p>
+    <p>Someone re-runs the morning's command, or a cron job fires twice. The payload-hash dedup layer answers from local state; fakecloud is never contacted.</p>
   </div>
   <div class="sc-grid">
     <div>
@@ -495,21 +525,35 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
 
 <span class="ambig">⊘ all 3 jobs already provisioned — nothing to do</span>
 0 succeeded · 3 skipped · 0 failed                <span class="exit">exit 0</span></pre>
-      <div class="label">state.db after — unchanged</div>
-      <pre class="state"><span class="h">job       hash    key       status     att  instance</span>
-web-01    9c1f42  01J2QK7M  <span class="ok">succeeded</span>  1    i-0f3a9c    <span class="dim">← identical to S2; a skip writes nothing</span>
+      <div class="label">state.db after — jobs and events untouched; runs gains one row</div>
+      <pre class="state"><span class="h">runs</span>    r_5v2p  10:02:44  <span class="dim">submit --input instances.jsonl</span>  exit 0   <span class="dim">← the run itself is the only write</span>
+<span class="h">job       hash    key       status     att  instance</span>
+web-01    9c1f42  01J2QK7M  <span class="ok">succeeded</span>  1    i-0f3a9c    <span class="dim">← identical to S2; a skip touches neither jobs nor events</span>
 db-01     77aa01  01J2QK7N  <span class="ok">succeeded</span>  1    i-04d1e8
 cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pre>
       <div class="label">What happens</div>
       <ul class="what">
-        <li>Each incoming payload hash is checked against state; a hash already <code>succeeded</code> is skipped and reported with its existing instance id.</li>
-        <li>Skips exit <code>0</code> — reruns are expected operator behavior and must be safe by default. Dedup shields only <code>succeeded</code> rows; <code>failed</code> rows get retried (S7).</li>
+        <li>Each incoming payload hash is checked against state; a hash already <code>succeeded</code> is skipped and reported with its existing instance id. The full dedup decision, by the matched row's status: <code>succeeded</code> → skip · <code>failed</code> → retry, same key (S10) · <code>pending / in_flight / ambiguous</code> → adopt the live row and continue it (S16's claim machinery) · no match → new operation · <code>--force</code> → new operation regardless.</li>
+        <li>Skips exit <code>0</code> — reruns are expected operator behavior and must be safe by default. Dedup shields only <code>succeeded</code> rows; an unchanged <code>failed</code> payload is retried with the same key (S10), and a <em>corrected</em> payload becomes a new operation (S7).</li>
         <li>Changing any field (<code>t3.small → t3.medium</code>) changes the hash — that's a new job and would be submitted.</li>
-        <li>Escape hatch: <code>--force</code> mints a fresh key and resubmits deliberately, logged as <code>reason: "forced"</code>.</li>
+        <li>Deliberate trade-off: the skip itself is not journaled in <code>events</code> — a job's <code>--history</code> shows its real lifecycle, not every re-run of a file over it. The audit trail for "someone re-ran this" is the <code>runs</code> row (full argv) plus the stderr stream.</li>
+        <li>Escape hatch: <code>--force</code> registers a <em>new operation</em> for the same payload — fresh op_id, fresh key — and resubmits deliberately, logged as <code>reason: "forced"</code>; the old row is kept but marked <code>superseded_by</code> the new op in the same transaction, so the next plain re-run dedups against the new operation, unambiguously — shown below. If the forced attempt then <em>fails</em>, the supersession has already happened: the old succeeded row stays history (not a fallback), the new row sits <code>failed</code> in <code>--attention</code>, and a plain re-run retries <em>it</em> with its key. Either way the old instance keeps running — <code>--force</code> creates a sibling operation, it never deletes.</li>
       </ul>
+      <div class="label">The escape hatch, shown — <code>--force</code> mints a new operation for the same payload</div>
+      <pre class="term"><span class="p">$</span> automation-cli submit --name web-01 --type c5.large --region eu-west-1 \
+    --image ubuntu-24.04 --force
+<span class="dim">{"ts":"10:03:20Z","level":"info","event":"job.accepted","job":"web-01","reason":</span><span class="hl">"forced"</span><span class="dim">,"op":"op_66d0","key":"01J2QKX9","hash":"9c1f42","note":"supersedes op_20b1 at registration"}</span>
+<span class="dim">{"ts":"10:03:20Z","level":"info","event":"http.response","job":"web-01","status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0f3aa1"}   ← second create of this name → its next deterministic id</span>
+
+<span class="ok">✔ web-01</span>   c5.large · eu-west-1 · i-0f3aa1   <span class="ambig">(forced — new operation, old row superseded)</span>
+1 succeeded · 0 skipped · 0 failed                <span class="exit">exit 0</span></pre>
+      <pre class="state" style="margin-top:8px"><span class="h">job     hash    key       status     att  instance</span>
+web-01  9c1f42  01J2QK7M  <span class="ok">succeeded</span>  1    i-0f3a9c   <span class="dim">superseded_by op_66d0 — kept, silent</span>
+web-01  9c1f42  <span class="ok">01J2QKX9</span>  <span class="ok">succeeded</span>  1    i-0f3aa1   <span class="dim">← op_66d0, the live row for hash 9c1f42</span>
+<span class="dim">db-01, cache-01 unchanged</span></pre>
     </div>
     <aside class="diagram"><div class="dia-card" data-seq="s3"></div>
-      <p class="dia-cap">The fakecloud lifeline stays untouched — the whole scenario resolves against local state.</p>
+      <p class="dia-cap">The fakecloud lifeline stays untouched — the whole scenario resolves against local state. (The <code>--force</code> coda is the deliberate exception: one new lifecycle, by explicit request.)</p>
     </aside>
   </div>
 </article>
@@ -530,6 +574,11 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
 <span class="dim">{"ts":"10:04:01Z","level":"info","event":"verify.lookup","job":"cache-01","path":"/v1/instances?key=01J2QK7P"}</span>
 <span class="ok">cache-01</span>  <span class="ok">succeeded</span>   attempts 1 · i-0b44d2 · server: <span class="ok">running ✓ matches</span>
 
+<span class="dim"># — after someone deletes i-0b44d2 in the fakecloud console —</span>
+<span class="p">$</span> automation-cli status cache-01 --verify
+<span class="ok">cache-01</span>  <span class="ok">succeeded</span>   attempts 1 · i-0b44d2 · server: <span class="err">not_found ✗ drift</span>
+<span class="exit">exit 1</span>
+
 <span class="p">$</span> automation-cli status cache-01 --output json
 <span class="hl">{"job":"cache-01","status":"succeeded","attempts":1,"instance_id":"i-0b44d2","key":"01J2QK7P"}</span>
 
@@ -540,7 +589,7 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
       <div class="label">What happens</div>
       <ul class="what">
         <li>Plain <code>status</code> is a pure read of state.db — no network, works while fakecloud is down. Local state is treated as the source of truth about <em>our intent and its last known outcome</em>.</li>
-        <li><code>--verify</code> does one <code>GET</code> by idempotency key and reports agreement or drift (e.g., someone deleted the instance in the console → <code>server: not_found ✗ drift</code>, exit 1).</li>
+        <li><code>--verify</code> does one <code>GET</code> by idempotency key and reports agreement or drift — the second invocation above, after a console-side delete, is the exit-1 drift case the exit-code table cites. Drift is reported, never "fixed": local state keeps saying what <em>we</em> did; resolving the disagreement is the operator's call.</li>
         <li><code>--output json</code> goes to <em>stdout</em> — this is the "result" channel the stderr-logging decision (S1) kept clean. <code>status unknown-job</code> → message on stderr, exit 1.</li>
         <li><code>--history</code> reads the <code>events</code> journal: every transition the job ever made, each tagged with the run (and thus the exact command) that caused it. The story survives even if the stderr logs are long gone.</li>
       </ul>
@@ -580,7 +629,7 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
       <pre class="state"><span class="dim">(untouched — not even opened for writing)</span></pre>
       <div class="label">What happens</div>
       <ul class="what">
-        <li>The <em>entire</em> input file is validated before job one is registered — all-or-nothing acceptance. A file with a typo on line 7 must not half-provision a fleet.</li>
+        <li>The <em>entire</em> input file is validated before job one is registered — all-or-nothing acceptance: per-line JSON syntax, required fields, and cross-line coherence (the same name with two different payloads in one file violates the name-identity rule the job-spec card states and S7 relies on). A file with a typo on line 7 must not half-provision a fleet.</li>
         <li>All problems are reported at once (line numbers included), not one per run — fix the file in a single pass.</li>
         <li>Because nothing was written and nothing was sent, exit <code>2</code> guarantees a plain re-run after the fix is the complete recovery procedure.</li>
       </ul>
@@ -614,7 +663,7 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
       <pre class="state"><span class="h">job     hash    key       status     att  instance  reason</span>
 web-02  1d08a3  01J2QM01  <span class="ok">succeeded</span>  1    i-07c210
 web-03  4b77c9  01J2QM02  <span class="ok">succeeded</span>  1    i-0d99f4
-gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         invalid_input</pre>
+gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         invalid_input: unknown instance type "z9.mega"</pre>
       <div class="label">What happens</div>
       <ul class="what">
         <li>All three rows hit <code>pending</code> first (same registration transaction as S2) — the failure is recorded against a durable row, not lost in a log.</li>
@@ -641,7 +690,7 @@ gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         i
       <pre class="state"><span class="h">job     hash    key       status     att  instance  reason</span>
 web-02  1d08a3  01J2QM01  <span class="ok">succeeded</span>  1    i-07c210
 web-03  4b77c9  01J2QM02  <span class="ok">succeeded</span>  1    i-0d99f4
-gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         invalid_input</pre>
+gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         invalid_input: unknown instance type "z9.mega"</pre>
       <div class="label">Command — fix the file in any editor, run the same submit again</div>
       <pre class="term"><span class="dim"># mixed.jsonl, gpu-01's line — one field corrected by hand:</span>
 <span class="dim">#   was: {"name":"gpu-01","type":</span><span class="err">"z9.mega"</span><span class="dim">,   "region":"eu-west-1","image":"ubuntu-24.04"}</span>
@@ -650,22 +699,25 @@ gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         i
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:08:30Z","level":"info","event":"job.skipped","job":"web-02","reason":"duplicate","instance_id":"i-07c210"}</span>
 <span class="dim">{"ts":"10:08:30Z","level":"info","event":"job.skipped","job":"web-03","reason":"duplicate","instance_id":"i-0d99f4"}</span>
-<span class="dim">{"ts":"10:08:30Z","level":"info","event":</span><span class="hl">"job.accepted"</span><span class="dim">,"job":"gpu-01","key":"01J2QN88","hash":</span><span class="hl">"8842aa"</span><span class="dim">,"note":"payload differs from failed attempt 55e0d9"}</span>
+<span class="dim">{"ts":"10:08:30Z","level":"info","event":</span><span class="hl">"job.accepted"</span><span class="dim">,"job":"gpu-01","op":"op_8c2d","key":"01J2QN88","hash":</span><span class="hl">"8842aa"</span><span class="dim">,"note":"payload differs from failed attempt 55e0d9"}</span>
 <span class="dim">{"ts":"10:08:30Z","level":"info","event":"http.response","job":"gpu-01","status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0aa3c1"}</span>
+<span class="dim">{"ts":"10:08:30Z","level":"info","event":</span><span class="hl">"job.superseded"</span><span class="dim">,"job":"gpu-01","old":"op_31f7","by":"op_8c2d","note":"failed row kept for audit, cleared from attention"}</span>
 
 <span class="ambig">⊘ web-02, web-03 skipped</span>   <span class="ok">✔ gpu-01</span>  p4.xlarge · i-0aa3c1
 1 succeeded · 2 skipped · 0 failed                <span class="exit">exit 0</span></pre>
-      <div class="label">state.db after — old failure kept as audit trail</div>
+      <div class="label">state.db after — old failure kept for audit, marked superseded</div>
       <pre class="state"><span class="h">job     hash    key       status     att  instance  reason</span>
 web-02  1d08a3  01J2QM01  <span class="ok">succeeded</span>  1    i-07c210
 web-03  4b77c9  01J2QM02  <span class="ok">succeeded</span>  1    i-0d99f4
-gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         invalid_input
-gpu-01  <span class="ok">8842aa</span>  01J2QN88  <span class="ok">succeeded</span>  1    i-0aa3c1</pre>
+gpu-01  55e0d9  01J2QM03  <span class="err">failed</span>     1    —         invalid_input: unknown instance type "z9.mega"  <span class="dim">superseded_by op_8c2d</span>
+gpu-01  <span class="ok">8842aa</span>  01J2QN88  <span class="ok">succeeded</span>  1    i-0aa3c1   <span class="dim">← op_8c2d</span></pre>
       <div class="label">What happens</div>
       <ul class="what">
-        <li>Identity is the payload hash, not the name: fixed payload = new hash <code>8842aa</code> = genuinely new operation, new idempotency key. The failed <code>55e0d9</code> row is left intact — state.db doubles as an audit log.</li>
+        <li>Dedup identity is the payload hash, not the name: fixed payload = new hash <code>8842aa</code> = genuinely new operation (own op_id, own idempotency key). The failed <code>55e0d9</code> row is left intact — state.db doubles as an audit log.</li>
         <li>The flip side: re-running an <em>unchanged</em> failed payload matches the failed row's hash, and dedup does not shield failures — it retries with the <strong>same</strong> key (useful when the failure was the service's fault, S10).</li>
         <li>Mixed outcomes in one run compose cleanly: skip + submit in the same pass, one summary, exit 0 because nothing is left broken.</li>
+        <li>When the corrected operation succeeds, <em>every</em> live <code>failed</code> operation carrying the same name — here just <code>55e0d9</code> — is marked <code>superseded_by op_8c2d</code> (the new op's <code>op_id</code>) in the same transaction — still in the journal, but dropped from <code>status --attention</code> (S17). A fixed mistake stops alarming, even a chain of them: the name is the CLI's logical-job identity (one name = one intended instance), so if fix v2 had also failed and v3 finally worked, v3's success would supersede both dead ends at once, not just the newest. That axiom is enforced where it can be — one input file may not carry a name with two different payloads (validation, S5); across separate runs the CLI cannot tell a fix from an unrelated job that merely reuses a name, so reusing a name for a genuinely different job is the one way to get a real failure silently superseded — the input contract forbids it. Note the deliberate asymmetry with <code>--force</code> (S3): <code>--force</code> reuses the hash, so the one-live-row-per-hash index forces it to supersede at <em>registration</em>; a corrected payload has a new hash, both rows can be live, and the CLI waits for <em>success</em> before superseding — if the fix fails too, nothing is superseded and both rows keep alarming until some version of the job actually works.</li>
+        <li><code>status gpu-01</code> now matches two operations and lists both, newest first; address exactly one by key or op id — here the two generations have distinct hashes too, but after <code>--force</code> (S3) a hash repeats, so key/op id are the only always-unique selectors (see the status card).</li>
       </ul>
     </div>
     <aside class="diagram"><div class="dia-card" data-seq="s7"></div>
@@ -685,15 +737,16 @@ gpu-01  <span class="ok">8842aa</span>  01J2QN88  <span class="ok">succeeded</sp
   <div class="sc-head">
     <div class="eyebrow">Scenario 8 · transient 500s</div>
     <h2>Flaky 500s — exponential backoff with jitter</h2>
-    <p>Same batch as S2, but fakecloud throws 500s at one job. A 500 is retryable by definition; the backoff grows exponentially and is jittered so clients can't stampede in lockstep.</p>
+    <p>Same batch as S2, but the fault script feeds one job two 500s. This client classifies every 500 as retryable — a policy, not a law of nature (some 500s are forever); the retry budget (S10) caps the cost of guessing wrong. Backoff grows exponentially and is jittered so clients can't stampede in lockstep.</p>
   </div>
   <div class="sc-grid">
     <div>
       <div class="label">Command</div>
-      <pre class="term"><span class="p">$</span> automation-cli submit --input instances.jsonl</pre>
+      <pre class="term"><span class="p">$</span> automation-cli submit --input instances.jsonl
+<span class="dim"># fakecloud --script: {"match":"db-01","fault":"http_500","times":2}</span></pre>
       <div class="label">Output — trimmed to the interesting job</div>
       <pre class="term"><span class="dim">{"ts":"09:15:11Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"db-01","attempt":1,"status":</span><span class="err">500</span><span class="dim">}</span>
-<span class="dim">{"ts":"09:15:11Z","level":"info","event":"job.attempt","job":"db-01","attempts":1,"persisted":true}</span>
+<span class="dim">{"ts":"09:15:11Z","level":"info","event":"attempt.failed","job":"db-01","attempts":1,"persisted":true}</span>
 <span class="dim">{"ts":"09:15:11Z","level":"info","event":</span><span class="hl">"retry.backoff"</span><span class="dim">,"job":"db-01","next_attempt":2,"delay_ms":437,"reason":"http_500"}</span>
 <span class="dim">{"ts":"09:15:12Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"db-01","attempt":2,"status":</span><span class="err">500</span><span class="dim">}</span>
 <span class="dim">{"ts":"09:15:12Z","level":"info","event":"retry.backoff","job":"db-01","next_attempt":3,"delay_ms":1122,"reason":"http_500"}</span>
@@ -708,10 +761,10 @@ db-01     77aa01  01J2QK7N  <span class="ok">succeeded</span>  <span class="warn
 cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pre>
       <div class="label">What happens</div>
       <ul class="what">
-        <li>The classifier maps <code>500</code> → <em>retryable</em>; delay grows as <code>base × 2ⁿ</code> capped at 30 s, ±25 % jitter (437 ms, then 1 122 ms — not clean doublings, that's the jitter).</li>
+        <li>The classifier maps <code>500</code> → <em>retryable</em> (a chosen policy — see the lede); delay grows as <code>base × 2ⁿ</code> with base 500 ms (<code>--backoff-base</code>), capped at 30 s, ±25 % jitter (437 ms, then 1 122 ms — not clean doublings, that's the jitter).</li>
         <li>Why jitter: when a service hiccups, every affected client (and every concurrent job inside this one run) fails at the same moment — pure exponential backoff would make them all retry at the same synchronized instants, hammering the recovering service in waves. Randomizing spreads them out.</li>
         <li>Jittering <em>downward</em> is safe: an ordinary retry has no "not before X" contract with the server, so slightly earlier desynchronizes just as well as slightly later. The one wait that <em>is</em> a contract — <code>Retry-After</code> (S9) — is treated as a floor and never jittered down.</li>
-        <li>The attempt counter is persisted after every failure — a crash between attempts doesn't reset the budget.</li>
+        <li>The attempt counter is persisted after every failure, so the cumulative count survives crashes and shows in <code>status</code>. The <code>--max-attempts</code> budget itself is <em>per run</em> (S10): a later re-run or <code>resume</code> gets a fresh 5, while the journal keeps the true lifetime total.</li>
         <li>Every attempt reuses the <em>same</em> idempotency key — even if a 500 fired after a partial write server-side, a retry can't create a second instance (proven in S13).</li>
         <li>web-01 and cache-01 complete in parallel on attempt 1; one flaky job never blocks the batch.</li>
       </ul>
@@ -738,9 +791,9 @@ cache-01  e3c9b7  01J2QK7P  <span class="ok">succeeded</span>  1    i-0b44d2</pr
 <span class="dim">{"ts":"09:17:30Z","level":"info","event":</span><span class="hl">"ratelimit.pause"</span><span class="dim">,"scope":"global","for_ms":2000,"source":"retry-after"}</span>
 <span class="dim">{"ts":"09:17:30Z","level":"info","event":</span><span class="hl">"ratelimit.adapt"</span><span class="dim">,"rate_before":"10/s","rate_after":"5/s","reason":"http_429"}</span>
 <span class="dim">{"ts":"09:17:32Z","level":"info","event":"http.response","job":"node-07","attempt":2,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0891bc"}</span>
-<span class="dim">… 19 more jobs, paced at 5/s, zero further 429s …</span>
+<span class="dim">… 19 more jobs, paced at 5/s, no further 429s this run …</span>
 
-20 succeeded · 0 skipped · 0 failed               <span class="exit">exit 0   (14.8s)</span></pre>
+20 succeeded · 0 skipped · 0 failed               <span class="exit">exit 0   (6.1s)</span></pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">job      hash    key       status     att  instance</span>
 node-01  0a11f2  01J2QP01  <span class="ok">succeeded</span>  1    i-02c4e1
@@ -750,7 +803,7 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
       <ul class="what">
         <li><code>429</code> is retryable but <em>special</em>: <code>Retry-After</code> wins over computed backoff — the server knows its capacity better than our formula. Absent the header, ordinary exponential backoff applies.</li>
         <li>A rate limit is a property of the <em>service</em>, not one request — so one 429 pauses the whole pipeline (<code>scope: "global"</code>), not just the unlucky job.</li>
-        <li>The client starts at <code>--rate</code> (10/s), halves on every 429, creeps back +1/s per clean interval. Landing exactly on 5/s here is the halving, not the server saying "5".</li>
+        <li>The client starts at <code>--rate</code> (10/s), halves on every 429 (floored at 1/s — a hostile streak of 429s slows us to a crawl, never to a standstill), creeps back +1/s per clean 5&nbsp;s interval. Landing exactly on 5/s here is the halving, not the server saying "5" — and the remaining 14 jobs drain in under 3&nbsp;s at that pace, so no creep happens before the run ends. Sitting exactly on the server's limit is borderline in general — this run stays clean because the 2&nbsp;s pause left the token bucket full — so the harness asserts the outcome set, not "zero 429s"; a boundary 429 would just add one cheap retry.</li>
         <li>The adapted rate is deliberately <em>not</em> persisted — it describes the service's mood, not our jobs. A fresh run starts at <code>--rate</code> again.</li>
         <li><code>--concurrency</code> bounds in-flight requests; the limiter bounds request <em>rate</em> — two different dials, both needed.</li>
       </ul>
@@ -785,7 +838,7 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
       <pre class="term"><span class="dim">— two hours later, fakecloud is reachable again —</span>
 <span class="p">$</span> automation-cli submit --name web-09 --type c5.large --region eu-west-1 \
     --image ubuntu-24.04
-<span class="dim">{"ts":"12:20:00Z","level":"info","event":</span><span class="hl">"job.retry_failed"</span><span class="dim">,"job":"web-09","note":"payload matches failed row — retrying","key":</span><span class="hl">"01J2QR40"</span><span class="dim">,"prior_attempts":5}</span>
+<span class="dim">{"ts":"12:20:00Z","level":"info","event":</span><span class="hl">"retry.matched"</span><span class="dim">,"job":"web-09","note":"payload matches failed row — retrying","key":</span><span class="hl">"01J2QR40"</span><span class="dim">,"prior_attempts":5}</span>
 <span class="dim">{"ts":"12:20:00Z","level":"info","event":"http.response","job":"web-09","attempt":6,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0dd410"}</span>
 
 <span class="ok">✔ web-09</span>   c5.large · eu-west-1 · i-0dd410
@@ -795,9 +848,10 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
 <span class="h">runs</span>    r_09aa  10:14  <span class="dim">submit --name web-09 …</span>  exit 1
         r_9c2f  12:20  <span class="dim">submit --name web-09 …</span>  exit 0
 <span class="h">events</span>  r_09aa  10:14:00  job.registered              → pending
-        r_09aa  10:14:00  attempt.started ×5  <span class="dim">pending ⇄ in_flight (refused each time)</span>
-        r_09aa  10:14:07  budget.exhausted   in_flight → <span class="err">failed</span>
-        r_9c2f  12:20:00  retry.matched      <span class="err">failed</span> → in_flight  <span class="dim">same key</span>
+        r_09aa  10:14:0…  attempt.started ×5  <span class="dim">pending ⇄ in_flight · attempt.failed ×4 in between (refused)</span>
+        r_09aa  10:14:07  budget.exhausted   in_flight → <span class="err">failed</span>   <span class="dim">the 5th refusal</span>
+        r_9c2f  12:20:00  retry.matched      <span class="err">failed</span> → pending    <span class="dim">same key</span>
+        r_9c2f  12:20:00  attempt.started    pending → in_flight  <span class="dim">the 6th attempt.started → attempts 6</span>
         r_9c2f  12:20:00  attempt.ok (201)   in_flight → <span class="ok">succeeded</span></pre>
       <div class="label">What happens</div>
       <ul class="what">
@@ -819,7 +873,7 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
 <div class="part">
   <div class="eyebrow">Part IV · S11–S13</div>
   <h2>Ambiguity — the hard part</h2>
-  <p>A timeout tells you nothing: the request may have been processed, or not. The only safe move is to record <em>"I don't know"</em> durably, then ask. These three scenarios are the same question with three different answers.</p>
+  <p>A timeout tells you nothing: the request may have been processed, or not. The disciplined move is to record <em>"I don't know"</em> durably, then ask. These three scenarios are the same question with three different answers.</p>
 </div>
 
 <article class="scenario" id="s11">
@@ -832,13 +886,14 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
     <div>
       <div class="label">Command</div>
       <pre class="term"><span class="p">$</span> automation-cli submit --name kafka-01 --type m6.large --region eu-west-1 \
-    --image ubuntu-24.04</pre>
+    --image ubuntu-24.04
+<span class="dim"># fakecloud --script: {"match":"kafka-01","fault":"stall_before_create","times":1}</span></pre>
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:18:00Z","level":"info","event":"http.request","job":"kafka-01","attempt":1,"method":"POST"}</span>
 <span class="dim">{"ts":"10:18:10Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"kafka-01","attempt":1,"error":"timeout after 10s"}</span>
 <span class="dim">{"ts":"10:18:10Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"job.state","job":"kafka-01","from":"in_flight","to":</span><span class="ambig">"ambiguous"</span><span class="dim">}</span>
 <span class="dim">{"ts":"10:18:10Z","level":"info","event":"reconcile.lookup","job":"kafka-01","path":"/v1/instances?key=01J2QS19"}</span>
-<span class="dim">{"ts":"10:18:10Z","level":"info","event":</span><span class="hl">"reconcile.not_found"</span><span class="dim">,"job":"kafka-01","status":404,"conclusion":"never processed — retry is safe"}</span>
+<span class="dim">{"ts":"10:18:10Z","level":"info","event":</span><span class="hl">"reconcile.not_found"</span><span class="dim">,"job":"kafka-01","status":404,"conclusion":"not processed as of this read — retry safe, same key"}</span>
 <span class="dim">{"ts":"10:18:10Z","level":"info","event":"job.state","job":"kafka-01","from":"ambiguous","to":"pending"}</span>
 <span class="dim">{"ts":"10:18:11Z","level":"info","event":"http.response","job":"kafka-01","attempt":2,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-0cc8f0"}</span>
 
@@ -848,13 +903,13 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
       <pre class="state"><span class="h">jobs</span>    kafka-01  6f19d4  01J2QS19  <span class="ok">succeeded</span>  att 2  i-0cc8f0
 <span class="h">events</span>  attempt.started          pending → in_flight
         attempt.timeout        in_flight → <span class="ambig">ambiguous</span>
-        reconcile.not_found    <span class="ambig">ambiguous</span> → pending   <span class="dim">retry proven safe</span>
+        reconcile.not_found    <span class="ambig">ambiguous</span> → pending   <span class="dim">retry safe — same key</span>
         attempt.started          pending → in_flight
         attempt.ok (201)       in_flight → <span class="ok">succeeded</span></pre>
       <div class="label">What happens</div>
       <ul class="what">
         <li>A timeout is ambiguous in <em>both</em> directions — this scenario is the benign case, but the CLI can't know that until it asks.</li>
-        <li><code>404</code> on the key lookup is proof the server never recorded the request → transition back to <code>pending</code> and retry the POST, same key.</li>
+        <li><code>404</code> on the key lookup means the server has recorded nothing for this key <em>as of that read</em> (the lookup is read-after-write consistent). That's not quite "never happened" — a stalled original could in principle still be crawling in — but the retry is safe anyway: it carries the same key, and the server serializes a key's requests, so a late-arriving original would be replayed against the retry's result, not executed twice. Transition back to <code>pending</code>, retry the POST, same key.</li>
         <li>The ambiguous state is written to disk <em>before</em> the reconcile call — if the process died mid-reconcile, resume would redo the lookup, not the POST.</li>
         <li>Retry-after-reconcile still consumes the attempt budget — a black-holing server can't trap us in an infinite verify-retry loop (see S18 for when reconcile itself fails).</li>
       </ul>
@@ -869,13 +924,14 @@ node-07  9e42b0  01J2QP07  <span class="ok">succeeded</span>  <span class="warn"
   <div class="sc-head">
     <div class="eyebrow">Scenario 12 · timeout, answer: "it happened" — the centerpiece</div>
     <h2>Processed, but the response was lost — reconcile instead of resubmit</h2>
-    <p>fakecloud creates the instance, then the connection dies before the <code>201</code> arrives. A naive client retries and pays for two VMs. Same machinery as S11 — opposite answer, opposite action.</p>
+    <p>fakecloud creates the instance, then the connection dies before the <code>201</code> arrives. A keyless client would retry and pay for two VMs; ours couldn't duplicate even if it re-POSTed (same key — S13), but reconciling first settles the truth without burning an attempt against a shaky service. Same machinery as S11 — opposite answer, opposite action.</p>
   </div>
   <div class="sc-grid">
     <div>
       <div class="label">Command</div>
       <pre class="term"><span class="p">$</span> automation-cli submit --name cache-02 --type t3.small --region eu-west-1 \
-    --image ubuntu-24.04</pre>
+    --image ubuntu-24.04
+<span class="dim"># fakecloud --script: {"match":"cache-02","fault":"drop_response_after_create","times":1}</span></pre>
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:19:05Z","level":"info","event":"http.request","job":"cache-02","attempt":1,"method":"POST"}</span>
 <span class="dim">{"ts":"10:19:07Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"cache-02","attempt":1,"error":"connection reset by peer"}</span>
@@ -913,7 +969,8 @@ cache-02  b8d02e  01J2QT55  <span class="ok">succeeded</span>  1    i-0b77e9   r
     <div>
       <div class="label">Command</div>
       <pre class="term"><span class="p">$</span> automation-cli submit --name vault-01 --type c5.xlarge --region eu-west-1 \
-    --image ubuntu-24.04</pre>
+    --image ubuntu-24.04
+<span class="dim"># fakecloud --script: {"match":"vault-01","fault":"fail_after_create","times":1}</span></pre>
       <div class="label">Output</div>
       <pre class="term"><span class="dim">{"ts":"10:21:00Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"http.response","job":"vault-01","attempt":1,"status":</span><span class="err">500</span><span class="dim">}   </span><span class="dim">← the instance already exists; the client can't know</span>
 <span class="dim">{"ts":"10:21:00Z","level":"info","event":"retry.backoff","job":"vault-01","next_attempt":2,"delay_ms":389}</span>
@@ -929,8 +986,8 @@ vault-01  f31c88  01J2QV02  <span class="ok">succeeded</span>  <span class="warn
       <div class="label">What happens</div>
       <ul class="what">
         <li>From the client's view attempt 1 was an ordinary 500 — it has no way to know the server created the instance before failing. It does the normal thing: backoff, retry, <strong>same key</strong>.</li>
-        <li>The server's idempotency table maps <code>01J2QV02 → i-0e77aa</code>, so attempt 2 returns the <em>original</em> result (<code>200 + replayed: true</code>) instead of creating a duplicate.</li>
-        <li>Exactly-once needs both halves: client dedup (S3) stops duplicate <em>submissions</em>; server key dedup stops duplicate <em>executions</em>. Either alone leaves a hole this scenario would fall through.</li>
+        <li>The server's idempotency table maps <code>01J2QV02 → i-0e77aa</code>, so attempt 2 is answered from that table: <code>200</code> with the stored instance and <code>replayed: true</code> — deliberately not a fresh <code>201</code>, which is reserved for the moment of creation — instead of creating a duplicate.</li>
+        <li>Effectively-once — the honest name; it's per idempotency key, not metaphysical — needs both halves: client dedup (S3) stops duplicate <em>submissions</em>; server key dedup stops duplicate <em>executions</em>. Either alone leaves a hole this scenario would fall through.</li>
         <li>This is the "duplicate request IDs" behavior from the brief, handled by design rather than by detection.</li>
       </ul>
     </div>
@@ -956,11 +1013,15 @@ vault-01  f31c88  01J2QV02  <span class="ok">succeeded</span>  <span class="warn
   <div class="sc-grid">
     <div>
       <div class="label">Command — interrupted, then resumed</div>
-      <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-10.jsonl
+      <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-10.jsonl --concurrency 2
+<span class="dim"># fakecloud --script: {"match":"node-04","fault":"delay_response_after_create","delay_ms":3000}</span>
+<span class="dim">#                   + {"match":"node-05","fault":"delay_response_after_create","delay_ms":8000}</span>
+<span class="dim"># deterministic replay: the harness fires SIGINT once the 3rd 201 lands — a multi-second window while</span>
+<span class="dim"># the two delayed replies pin both slots; node-04's 3 s reply fits the 5 s drain, node-05's 8 s cannot</span>
 <span class="warn">^C</span>
 <span class="dim">{"ts":"10:29:01Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":</span><span class="warn">"shutdown.signal"</span><span class="dim">,"signal":"SIGINT","in_flight":2}</span>
 <span class="dim">{"ts":"10:29:01Z","level":"info","event":"shutdown.drain","note":"waiting up to 5s for in-flight requests"}</span>
-<span class="dim">{"ts":"10:29:02Z","level":"info","event":"http.response","job":"node-04","attempt":1,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-09aa17"}</span>
+<span class="dim">{"ts":"10:29:04Z","level":"info","event":"http.response","job":"node-04","attempt":1,"status":</span><span class="ok">201</span><span class="dim">,"instance_id":"i-09aa17"}</span>
 <span class="dim">{"ts":"10:29:06Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"drain.timeout","job":"node-05","action":"mark ambiguous"}</span>
 <span class="dim">{"ts":"10:29:06Z","level":"info","event":</span><span class="hl">"state.flush"</span><span class="dim">,"succeeded":4,"ambiguous":1,"pending":5}</span>
 
@@ -981,9 +1042,9 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
       <div class="label">What happens</div>
       <ul class="what">
         <li>Ctrl-C does <em>not</em> kill the process — it sends SIGINT, and by default the OS would terminate us, but a process may install its own handler. Ours does: on SIGINT/SIGTERM the process <strong>keeps running</strong> and switches into shutdown mode.</li>
-        <li>That shutdown mode is the "drain": stop <em>starting</em> new submissions, but give requests already on the wire up to 5 s (the CLI's own timer) to come back — node-04's does. Then flush state and the process exits itself with code 3.</li>
+        <li>That shutdown mode is the "drain": stop <em>starting</em> new submissions, but give requests already on the wire up to <code>--drain-grace</code> (default 5 s — the CLI's own timer) to come back — node-04's does. Then flush state and the process exits itself with code 3.</li>
         <li>node-05's response didn't make the window → marked <code>ambiguous</code>, not failed. Resume reconciles it first (S11/S12 machinery) — here the GET finds it, so it was quietly succeeding all along.</li>
-        <li>A second <code>^C</code> during the drain aborts immediately — the operator stays in charge.</li>
+        <li>A second <code>^C</code> during the drain aborts immediately — the operator stays in charge. Still exit 3: state was already durable, and anything the abort skipped just surfaces as stale <code>in_flight</code> for <code>resume</code> (S15's machinery).</li>
         <li><code>exit 3</code> tells wrapping scripts "incomplete but safe" — distinct from failure.</li>
       </ul>
     </div>
@@ -1002,14 +1063,18 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
   <div class="sc-grid">
     <div>
       <div class="label">Command</div>
-      <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-10.jsonl &
+      <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-10.jsonl --concurrency 2 &
+<span class="dim"># fakecloud --script: {"match":"node-04","fault":"delay_response_after_create","delay_ms":8000}</span>
+<span class="dim">#                   + {"match":"node-05","fault":"stall_before_create"}</span>
 <span class="p">$</span> kill -9 %1
-<span class="dim"># silence. the process is simply gone — 3 succeeded, 2 were mid-request, 5 never started</span>
+<span class="dim"># harness fires the kill once the 3rd 201 lands (both slots then sit pinned for seconds — no tight timing).</span>
+<span class="dim"># silence. the process is simply gone — deterministically: 3 succeeded, 2 mid-request</span>
+<span class="dim"># (node-04 created but unanswered · node-05 never processed), 5 never started</span>
 
 <span class="p">$</span> automation-cli resume
 <span class="dim">{"ts":"10:40:12Z","level":"info","event":"resume.plan","pending":5,"in_flight_stale":2,"ambiguous":0}</span>
 <span class="dim">{"ts":"10:40:12Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":</span><span class="hl">"recover.stale"</span><span class="dim">,"jobs":["node-04","node-05"],"note":"in_flight with no live process → ambiguous"}</span>
-<span class="dim">{"ts":"10:40:12Z","level":"info","event":</span><span class="ok">"reconcile.found"</span><span class="dim">,"job":"node-04","instance_id":"i-055aa0"}</span>
+<span class="dim">{"ts":"10:40:12Z","level":"info","event":</span><span class="ok">"reconcile.found"</span><span class="dim">,"job":"node-04","instance_id":"i-09aa17"}</span>
 <span class="dim">{"ts":"10:40:12Z","level":"info","event":</span><span class="hl">"reconcile.not_found"</span><span class="dim">,"job":"node-05","status":404,"conclusion":"retry is safe"}</span>
 <span class="dim">… node-05 retried → 201 · 5 pending submitted → 201 …</span>
 
@@ -1022,7 +1087,7 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
       <div class="label">What happens</div>
       <ul class="what">
         <li>SIGKILL is the one signal no process can handle — the OS just removes it. Whatever wasn't on disk at that instant is gone; that's precisely why S1 writes <code>in_flight</code> <em>before</em> sending, not after.</li>
-        <li>On restart, <code>in_flight</code> rows with no live run are the crash's fingerprint: each one might or might not have reached the server → treated exactly like an ambiguous timeout and reconciled (one found, one not, here).</li>
+        <li>On restart, staleness is provable, not guessed — everything shares one machine (a design constraint, see Architecture), so the evidence is local: an <code>in_flight</code> row is stale when its <code>claimed_by_run</code> points at a run that is over (its runs row has a <code>finished_at</code>); provably dead — the recorded <code>pid</code> is gone, or its start time no longer matches the recorded <code>pid_start</code>, so a recycled pid can't impersonate a run; or wedged — the pid lives but <code>heartbeat_at</code> is older than <code>--stale-after</code> (default 60&nbsp;s). Stale ≠ safely forgettable: a wedged process might wake up later. That's what <code>claim_epoch</code> is for — reclaiming a stale row bumps it, and every write a worker makes is fenced on the <code>(claimed_by_run, claim_epoch)</code> it claimed with (S16), so a zombie's late write matches zero rows and dies harmlessly. Each stale row might or might not have reached the server → treated exactly like an ambiguous timeout and reconciled (one found, one not, here).</li>
         <li>SQLite in WAL mode keeps the file uncorrupted through the kill — a hand-rolled JSON state file would need its own atomic-write discipline to match this.</li>
         <li>Net effect: <code>kill -9</code> at the worst moment costs one <code>resume</code> command and zero duplicate instances.</li>
       </ul>
@@ -1043,25 +1108,30 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
     <div>
       <div class="label">Command — same file, two shells, overlapping</div>
       <pre class="term"><span class="p">shell A $</span> automation-cli submit --input fleet-10.jsonl
-<span class="p">shell B $</span> automation-cli submit --input fleet-10.jsonl   <span class="dim"># two seconds later</span>
+<span class="p">shell B $</span> automation-cli submit --input fleet-10.jsonl   <span class="dim"># one second later</span>
+<span class="dim"># fakecloud restarted with --latency-ms 2000 for this scenario — ~2 s per request, so the two</span>
+<span class="dim"># runs genuinely overlap (at S1's ~84 ms, run A would drain the whole file before B started)</span>
 
 <span class="dim">— process A —</span>
 <span class="dim">{"ts":"10:45:00Z","level":"info","event":"batch.accepted","jobs":10,"run":"r_a41c","pid":4021}</span>
-<span class="dim">{"ts":"10:45:03Z","level":"info","event":"job.claim","job":"node-06",</span><span class="warn">"outcome":"already_claimed"</span><span class="dim">,"by_run":"r_b7d2"}</span>
-<span class="ok">✔ 6 provisioned</span> · 4 claimed by another run          <span class="exit">exit 0</span>
+<span class="dim">{"ts":"10:45:02Z","level":"info","event":"job.claim","job":"node-06",</span><span class="warn">"outcome":"already_claimed"</span><span class="dim">,"by_run":"r_b7d2"}</span>
+<span class="dim">{"ts":"10:45:02Z","level":"info","event":"claim.watch","jobs":4,"by_run":"r_b7d2","note":"exit code covers the whole batch — waiting for their terminal states"}</span>
+<span class="ok">✔ 6 provisioned</span> · 4 provisioned by r_b7d2 <span class="dim">(watched to completion)</span>   <span class="exit">exit 0</span>
 
 <span class="dim">— process B —</span>
-<span class="dim">{"ts":"10:45:02Z","level":"info","event":"batch.accepted","jobs":10,"note":"6 already pending/claimed, 4 claimable","run":"r_b7d2","pid":4022}</span>
-<span class="ok">✔ 4 provisioned</span> · 6 claimed by another run          <span class="exit">exit 0</span></pre>
+<span class="dim">{"ts":"10:45:01Z","level":"info","event":"batch.accepted","jobs":10,"note":"4 already claimed by r_a41c — claiming up to --concurrency of the rest","run":"r_b7d2","pid":4022}</span>
+<span class="ok">✔ 4 provisioned</span> · 6 provisioned by r_a41c <span class="dim">(watched to completion)</span>   <span class="exit">exit 0</span></pre>
       <div class="label">state.db after — exactly 10 instances, zero overlap</div>
       <pre class="state"><span class="h">runs</span>    r_a41c  10:45:00  <span class="dim">submit --input fleet-10.jsonl</span>  exit 0
-        r_b7d2  10:45:02  <span class="dim">submit --input fleet-10.jsonl</span>  exit 0
-<span class="h">jobs</span>    node-01  <span class="ok">succeeded</span>  att 1  i-0101aa   claimed_by_run r_a41c
-        node-06  <span class="ok">succeeded</span>  att 1  i-0606ff   claimed_by_run r_b7d2
+        r_b7d2  10:45:01  <span class="dim">submit --input fleet-10.jsonl</span>  exit 0
+<span class="h">jobs</span>    node-01  <span class="ok">succeeded</span>  att 1  i-02c4e1   claimed_by_run r_a41c
+        node-06  <span class="ok">succeeded</span>  att 1  i-0b19d4   claimed_by_run r_b7d2
 <span class="dim">        … 10 rows total: 6 × r_a41c, 4 × r_b7d2 …</span></pre>
       <div class="label">What happens</div>
       <ul class="what">
-        <li>A worker takes a job with an atomic claim — <code>UPDATE … SET status='in_flight', claimed_by_run=? WHERE hash=? AND status='pending'</code>. SQLite serializes writers, so exactly one run wins each row; the loser sees zero rows updated and moves on. The <code>runs</code> table makes "who claimed it" a real reference — argv, timing, exit code — not just a pid.</li>
+        <li>A worker takes a job with an atomic claim — <code>UPDATE … SET status='in_flight', claimed_by_run=?, claim_epoch=claim_epoch+1 WHERE op_id=? AND status='pending'</code>. SQLite serializes writers, so exactly one run wins each row; the loser sees zero rows updated and moves on. The claim commits together with its <code>attempt.started</code> journal row — one transaction, the same journal/snapshot invariant as everywhere else. Every later write for the job stays fenced — <code>WHERE op_id=? AND claimed_by_run=? AND claim_epoch=?</code> — so only the current claimant can ever touch the row. The <code>runs</code> table makes "who claimed it" a real reference — argv, timing, pid, exit code — not just a number.</li>
+        <li>Registration is race-safe too, not only claiming: the batch insert runs inside <code>BEGIN IMMEDIATE</code> as <code>INSERT … ON CONFLICT DO NOTHING</code> against the one-live-row-per-hash unique index (schema above) — when both processes register the same file at once, exactly one insert wins each payload and the other adopts the existing row and its key. Two runs can never mint two keys for one payload.</li>
+        <li><code>exit 0</code> still means "every job in <em>my</em> input ended terminal-good", so neither process takes credit for the other's unfinished work: rows claimed elsewhere are watched in state.db until they settle. If the other process died mid-job — or wedged: a stuck run stops touching <code>heartbeat_at</code> either way (S15) — its rows would go stale (<code>--stale-after</code>) and this one would reclaim and reconcile them itself instead of watching forever. Safely: the reclaim bumps <code>claim_epoch</code>, so if the wedged run woke up, its fenced writes would match zero rows. And watched or reclaimed, the outcome flows into this process's exit code like its own jobs — a row that ended parked-ambiguous would make it exit 4.</li>
         <li>No locks held across network calls, no lease files, no advisory flock — the claim <em>is</em> the state transition.</li>
         <li>Defense in depth: even if claiming somehow raced, both processes would send the <em>same idempotency key</em> (it's in the row) — the server would replay, not duplicate (S13).</li>
         <li>Known limitation, stated honestly: dedup is per-state-file. Two <em>hosts</em> with separate state.db files would mint different keys and double-provision — fixing that needs shared state or server-side payload dedup. One for the README's trade-offs section.</li>
@@ -1085,9 +1155,9 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
       <pre class="term"><span class="p">$</span> automation-cli status --attention
 <span class="hl">NEEDS ATTENTION (3 of 41 jobs)</span>
 
-<span class="err">✖ gpu-02</span>    <span class="err">failed</span>     invalid input: unknown type "z9.mega"       att 1   <span class="dim">→ fix payload, re-submit (S7)</span>
-<span class="err">✖ web-09</span>    <span class="err">failed</span>     unreachable · retry budget spent            att 5   <span class="dim">→ check service, re-submit (S10)</span>
-<span class="ambig">? node-11</span>   <span class="ambig">ambiguous</span>  reconcile unavailable since 10:52Z          att 3   <span class="dim">→ resume when service recovers (S18)</span>
+<span class="err">✖ gpu-02</span>    <span class="err">failed</span>     invalid_input: unknown instance type "z9.mega"   att 1   <span class="dim">→ fix payload, re-submit (S7)</span>
+<span class="err">✖ web-09</span>    <span class="err">failed</span>     unreachable · retry budget spent                 att 5   <span class="dim">→ check service, re-submit (S10)</span>
+<span class="ambig">? node-11</span>   <span class="ambig">ambiguous</span>  reconcile unavailable since 10:52Z               att 1   <span class="dim">→ resume node-11 when service recovers (S18)</span>
 
 <span class="exit">exit 0</span>
 
@@ -1097,7 +1167,8 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
 <span class="exit">exit 1   (for cron: non-empty attention list = page someone)</span></pre>
       <div class="label">What happens</div>
       <ul class="what">
-        <li>"Attention" = <code>failed</code> + <code>ambiguous</code> + stale <code>in_flight</code> — every state that won't fix itself. Healthy states (succeeded, pending mid-run) stay out of the way.</li>
+        <li>"Attention" = <code>failed</code> + <code>ambiguous</code> + stale <code>in_flight</code> + orphaned <code>pending</code> — every state that won't fix itself; the same four categories the <code>--attention</code> flag reference lists. Orphanhood is decided from the journal, not guessed: a <code>pending</code> row is orphaned when the run on its <code>job.registered</code> event is finished or dead (S15's staleness rules) and no live run has claimed it — e.g. left behind by a <code>kill -9</code> that was never resumed. Healthy states, and failed rows already superseded by a fix (S7), stay out of the way.</li>
+        <li>The counts are the shared operator db's (see "Scenario state" above), not one scenario's: web-09 from S10 — this triage runs <em>before</em> its 12:20 recovery — S18's ten jobs (node-11…node-20), and thirty routine jobs from unscripted day-to-day batches. One of those, gpu-02, repeats S6's typo against this db (S7's fix happened in a different state file), which is why it alarms here.</li>
         <li>Each line pairs the state with its recorded <code>reason</code> and a concrete next action — the triage output doubles as the runbook.</li>
         <li>Listing is exit <code>0</code> even when items exist (the report itself succeeded); <code>--fail-if-any</code> flips that for cron and CI wiring.</li>
         <li><code>--output json</code> on stdout makes the attention list a data source — dashboards, alerts, <code>jq</code>.</li>
@@ -1113,34 +1184,37 @@ run <span class="hl">automation-cli resume</span> to continue          <span cla
   <div class="sc-head">
     <div class="eyebrow">Scenario 18 · the honest dead end</div>
     <h2>Outcome cannot be reconciled safely — park it, say so, exit 4</h2>
-    <p>The POST timed out (ambiguous), and now the reconcile GET is failing too. Retrying the POST might duplicate; marking it failed might orphan a paid instance. The only safe move is to <em>stop deciding</em> — durably.</p>
+    <p>The POST timed out (ambiguous), and now the reconcile GET is failing too. Re-POSTing with the same key can't duplicate (S13) — but against a service this degraded it just times out again and proves nothing; marking the job failed might disown a paid instance. The conservative policy — and the one this CLI chooses — is to <em>stop deciding</em>, durably.</p>
   </div>
   <div class="sc-grid">
     <div>
       <div class="label">Command</div>
-      <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-10.jsonl</pre>
+      <pre class="term"><span class="p">$</span> automation-cli submit --input fleet-b.jsonl
+<span class="dim"># ten more nodes, node-11…node-20 — a different file from S14–S16's fleet-10.jsonl, because</span>
+<span class="dim"># this runs against the shared operator db, not a fresh one</span>
+<span class="dim"># fakecloud --script: {"match":"node-11","fault":"stall_before_create"} + {"match":"lookup:01J2QW31","fault":"503"}</span></pre>
       <div class="label">Output — trimmed to the stuck job</div>
       <pre class="term"><span class="dim">{"ts":"10:52:00Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"http.error","job":"node-11","attempt":1,"error":"timeout after 10s"}</span>
 <span class="dim">{"ts":"10:52:00Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":"job.state","job":"node-11","to":</span><span class="ambig">"ambiguous"</span><span class="dim">}</span>
 <span class="dim">{"ts":"10:52:00Z","level":"info","event":"reconcile.lookup","job":"node-11","attempt":1}</span>
 <span class="dim">{"ts":"10:52:00Z","level":</span><span class="err">"error"</span><span class="dim">,"event":"reconcile.error","status":</span><span class="err">503</span><span class="dim">,"note":"lookup endpoint also degraded"}</span>
-<span class="dim">… reconcile attempts 2–3: 503, backoff …</span>
-<span class="dim">{"ts":"10:52:09Z","level":</span><span class="err">"error"</span><span class="dim">,"event":</span><span class="ambig">"reconcile.unavailable"</span><span class="dim">,"job":"node-11","attempts":3}</span>
-<span class="dim">{"ts":"10:52:09Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":</span><span class="ambig">"job.parked"</span><span class="dim">,"job":"node-11","status":"ambiguous","note":"outcome unknown — will reconcile on resume"}</span>
+<span class="dim">… reconcile attempts 2–3: 503 · backoff 0.4 s → 1.1 s (same schedule as POST retries) …</span>
+<span class="dim">{"ts":"10:52:02Z","level":</span><span class="err">"error"</span><span class="dim">,"event":</span><span class="ambig">"reconcile.unavailable"</span><span class="dim">,"job":"node-11","attempts":3}</span>
+<span class="dim">{"ts":"10:52:02Z","level":</span><span class="warn">"warn"</span><span class="dim">,"event":</span><span class="ambig">"job.parked"</span><span class="dim">,"job":"node-11","status":"ambiguous","note":"outcome unknown — will reconcile on resume"}</span>
 
-<span class="ok">✔ 9 succeeded</span> · <span class="ambig">? node-11 outcome unknown</span> — not retried (may duplicate), not failed (may exist)
+<span class="ok">✔ 9 succeeded</span> · <span class="ambig">? node-11 outcome unknown</span> — not declared failed (may exist), not guessed; parked until the service can answer
 9 succeeded · 0 skipped · 0 failed · <span class="ambig">1 unresolved</span>   <span class="exit">exit 4</span>
-run <span class="hl">automation-cli resume</span> when the service recovers, or check key 01J2QW31 in the fakecloud console</pre>
+run <span class="hl">automation-cli resume node-11</span> when the service recovers, or check key 01J2QW31 in the fakecloud console</pre>
       <div class="label">state.db after</div>
       <pre class="state"><span class="h">job      hash    key       status      att  instance  reason</span>
-node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="warn">3</span>    ?         reconcile_unavailable
+node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   1    ?         reconcile_unavailable   <span class="dim">← 1 POST attempt; the 3 reconcile tries are journaled, not counted</span>
 <span class="dim">… 9 rows succeeded …</span></pre>
       <div class="label">What happens</div>
       <ul class="what">
-        <li>Two independent unknowns stack: the POST outcome is unknown, and the mechanism for resolving unknowns is itself down. Reconcile gets its own small budget (3 tries) so a dead lookup endpoint can't hang the run.</li>
-        <li>The CLI refuses both wrong moves — blind retry (possible duplicate) and false failure (possible orphaned instance). <code>ambiguous</code> is a legitimate, durable resting state, not an error to paper over.</li>
+        <li>Two independent unknowns stack: the POST outcome is unknown, and the mechanism for resolving unknowns is itself down. Reconcile gets its own small budget (<code>--reconcile-attempts</code>, default 3, on the same backoff schedule as POSTs) so a dead lookup endpoint can't hang the run.</li>
+        <li>The CLI refuses both wrong moves. Declaring <code>failed</code> would be a lie — the instance may exist and be billing. Re-POSTing couldn't duplicate (same key — S13) but couldn't <em>resolve</em> either: another timeout leaves the same unknown with less budget. <code>ambiguous</code> is a legitimate, durable resting state, not an error to paper over.</li>
         <li><code>exit 4</code> is distinct from failure precisely so wrappers don't auto-rerun: a cron script should page a human, not loop. The parked job shows up in <code>status --attention</code> (S17) until resolved.</li>
-        <li><code>resume</code> re-enters the reconcile machinery whenever the operator chooses; the printed idempotency key enables last-resort manual lookup in the provider console.</li>
+        <li><code>resume node-11</code> re-enters the reconcile machinery whenever the operator chooses — scoped, because this is the shared operator db and an unscoped sweep could resurrect unrelated parked work (the resume card's own warning); the printed idempotency key enables last-resort manual lookup in the provider console.</li>
       </ul>
     </div>
     <aside class="diagram"><div class="dia-card" data-seq="s18"></div>
@@ -1167,9 +1241,9 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
     <div class="tablewrap"><table>
       <tr><th>Service behavior from the brief</th><th>Demonstrated in</th></tr>
       <tr><td>HTTP 500</td><td class="num">S8 · S13</td></tr>
-      <tr><td>Timeouts</td><td class="num">S11 · S12 · S18</td></tr>
+      <tr><td>Timeouts</td><td class="num">S11 · S18</td></tr>
       <tr><td>HTTP 429</td><td class="num">S9</td></tr>
-      <tr><td>Processed requests without responses</td><td class="num">S12 · S13 · S15</td></tr>
+      <tr><td>Processed requests without responses</td><td class="num">S12 · S15</td></tr>
       <tr><td>Duplicate request IDs</td><td class="num">S13 · S16</td></tr>
       <tr><td>Unexpected disconnects</td><td class="num">S12 · S15</td></tr>
     </table></div>
@@ -1177,14 +1251,14 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
 </section>
 
 <footer>
-  automation-cli scenario playbook v2 — working spec for the paid technical assessment. Service behaviors are injected by the separate <span class="mono">fakecloud</span> binary with a fixed seed, so every scenario on this page replays byte-for-byte. Each scenario is written to convert almost verbatim into an integration test.
+  automation-cli scenario playbook v3 — working spec for the paid technical assessment. Service behaviors are injected by the separate <span class="mono">fakecloud</span> binary with a fixed seed and, for the surgical scenarios, a per-name fault script (see the fakecloud section); in the integration harness the CLI's own randomness is pinned too — seeded jitter RNG, deterministic key generation, fake clock — so every scenario replays deterministically, timestamps and ids included. Concurrent completion order (S2, S16) is asserted as a set, not a sequence. The full fixtures — the <span class="mono">fleet-*.jsonl</span> files, per-scenario fault scripts, and fakecloud launch lines — ship with the harness in the repo; transcripts abbreviate long stretches with …, but nothing they do show is approximate. Each scenario is written to convert almost verbatim into an integration test. Build order, honoring the brief's emphasis on thoughtful prioritization: the S1–S15 and S18 machinery — durable state, dedup, retries, ambiguity, parking, resume — plus the S17 attention surface (which the exit-code contract and S10's cron runbook already lean on) is the core deliverable; S16's cross-process work-sharing is a documented target but explicitly stretch, cut before correctness if time runs short.
 </footer>
 
 </div>
 
 <script>
 (function(){
-  var esc = function(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); };
+  var esc = function(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); };
 
   // default actors: state.db · cli · fakecloud — cli in the middle so arrows never cross
   var DEFAULT_ACTORS = [
@@ -1261,7 +1335,7 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
     s3: { alt:'Re-run answered from local state; service never contacted', steps:[
       {f:'cli', t:'db',  l:'lookup hash ×3', tone:'accent'},
       {f:'db',  t:'cli', l:'succeeded ×3 + instance ids', tone:'ok', dash:1},
-      {s:'skip all 3 — no writes', on:'cli'},
+      {s:'skip ×3 — only the runs row written', on:'cli'},
       {n:'fakecloud never contacted'}
     ]},
     s4: { alt:'Status reads local state; --verify adds one GET and compares', steps:[
@@ -1297,6 +1371,7 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
       {s:'creates i-0aa3c1 ✓', on:'api'},
       {f:'api', t:'cli', l:'201 · i-0aa3c1', tone:'ok', dash:1},
       {f:'cli', t:'db',  l:'attempt.ok ▸ succeeded', tone:'ok'},
+      {f:'cli', t:'db',  l:'job.superseded (55e0d9)', tone:'accent'},
       {n:'old failed row kept as audit trail'}
     ]},
     s8: { alt:'Two 500s, each persisted, backoff with jitter, success on third attempt', steps:[
@@ -1327,7 +1402,7 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
       {s:'creates i-0891bc ✓', on:'api'},
       {f:'api', t:'cli', l:'201 · i-0891bc', tone:'ok', dash:1},
       {f:'cli', t:'db',  l:'attempt.ok ×20 ▸ succeeded', tone:'ok'},
-      {n:'…19 jobs paced at 5/s, zero further 429s…'}
+      {n:'…19 jobs paced at 5/s, no further 429s this run…'}
     ]},
     s10: { alt:'All connection attempts refused; budget spent; recorded failure; later re-run succeeds with the same key', steps:[
       {f:'cli', t:'db',  l:'job.registered ▸ pending', tone:'accent'},
@@ -1339,13 +1414,14 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
       {s:'backoff… attempts 3–5 refused', on:'cli'},
       {f:'cli', t:'db',  l:'budget.exhausted ▸ failed', tone:'err'},
       {n:'exit 1 — two hours pass, service is back'},
-      {f:'cli', t:'db',  l:'retry.matched ▸ in_flight', tone:'accent'},
+      {f:'cli', t:'db',  l:'retry.matched ▸ pending', tone:'accent'},
+      {f:'cli', t:'db',  l:'attempt.started #6 ▸ in_flight', tone:'accent'},
       {f:'cli', t:'api', l:'POST · same key (attempt 6)'},
       {s:'creates i-0dd410 ✓', on:'api'},
       {f:'api', t:'cli', l:'201 · i-0dd410', tone:'ok', dash:1},
       {f:'cli', t:'db',  l:'attempt.ok ▸ succeeded', tone:'ok'}
     ]},
-    s11: { alt:'Timeout, reconcile finds nothing, retry proven safe, success', steps:[
+    s11: { alt:'Timeout, reconcile finds nothing, same-key retry is safe, success', steps:[
       {f:'cli', t:'db',  l:'job.registered ▸ pending', tone:'accent'},
       {f:'cli', t:'db',  l:'attempt.started ▸ in_flight', tone:'accent'},
       {f:'cli', t:'api', l:'POST (attempt 1)'},
@@ -1353,7 +1429,7 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
       {f:'cli', t:'db',  l:'attempt.timeout ▸ ambiguous', tone:'ambig'},
       {f:'cli', t:'api', l:'GET ?key=01J2QS19'},
       {f:'api', t:'cli', l:'404 — key never seen', tone:'warn', dash:1},
-      {f:'cli', t:'db',  l:'reconcile.miss ▸ pending', tone:'accent'},
+      {f:'cli', t:'db',  l:'reconcile.not_found ▸ pending', tone:'accent'},
       {f:'cli', t:'db',  l:'attempt.started ▸ in_flight', tone:'accent'},
       {f:'cli', t:'api', l:'POST (attempt 2)'},
       {s:'creates i-0cc8f0 ✓', on:'api'},
@@ -1425,12 +1501,13 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
       {f:'db', t:'b', l:'4 rows yours', tone:'ok', dash:1},
       {f:'a', t:'db', l:'succeeded ×6', tone:'ok'},
       {f:'b', t:'db', l:'succeeded ×4', tone:'ok'},
+      {n:'each watches the other run to terminal'},
       {n:'exactly 10 instances — zero overlap'}
     ]},
-    s17: { alt:'Read-only triage: filter state for failed, ambiguous and stale rows', steps:[
+    s17: { alt:'Read-only triage: filter state for failed, ambiguous, stale and orphaned rows', steps:[
       {f:'cli', t:'db',  l:'query all rows', tone:'accent'},
       {f:'db',  t:'cli', l:'41 rows', tone:'accent', dash:1},
-      {s:'filter: failed · ambiguous · stale', on:'cli'},
+      {s:'failed · ambiguous · stale · orphaned', on:'cli'},
       {s:'3 need attention + next steps', on:'cli'},
       {n:'read-only — nothing changes'}
     ]},
@@ -1438,8 +1515,8 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
       {f:'cli', t:'db',  l:'job.registered ▸ pending', tone:'accent'},
       {f:'cli', t:'db',  l:'attempt.started ▸ in_flight', tone:'accent'},
       {f:'cli', t:'api', l:'POST (attempt 1)'},
-      {f:'api', t:'cli', l:'response lost', tone:'err', dash:1, drop:1},
-      {f:'cli', t:'db',  l:'attempt.lost ▸ ambiguous', tone:'ambig'},
+      {n:'…10 s of silence — timeout…'},
+      {f:'cli', t:'db',  l:'attempt.timeout ▸ ambiguous', tone:'ambig'},
       {f:'cli', t:'api', l:'GET ?key= (×3)'},
       {f:'api', t:'cli', l:'503 · 503 · 503', tone:'err', dash:1},
       {s:'reconcile budget spent', on:'cli'},
@@ -1454,3 +1531,5 @@ node-11  a90c55  01J2QW31  <span class="ambig">ambiguous</span>   <span class="w
   });
 })();
 </script>
+</body>
+</html>
