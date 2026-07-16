@@ -1,9 +1,9 @@
 from enum import Enum
+from http import HTTPStatus
 from types import MappingProxyType
 
 from automation_cli.net.errors import TransportFailure
 
-_RATE_LIMITED_STATUS = 429
 _MIN_SUCCESS = 200
 _MIN_REDIRECT = 300
 _MIN_CLIENT_ERROR = 400
@@ -36,7 +36,7 @@ def for_status(status: int) -> Verdict:
     """
     if status in _SUCCESS_RANGE:
         return Verdict.SUCCESS
-    if status == _RATE_LIMITED_STATUS:
+    if status == HTTPStatus.TOO_MANY_REQUESTS:
         return Verdict.RATE_LIMITED
     if status in _CLIENT_ERROR_RANGE:
         return Verdict.TERMINAL

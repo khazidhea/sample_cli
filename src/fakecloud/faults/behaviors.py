@@ -1,12 +1,12 @@
 import asyncio
 from collections.abc import MutableMapping
+from http import HTTPStatus
 
 from fastapi import HTTPException
 
 from fakecloud.dropper import DROP_FLAG
 from fakecloud.faults.script import FaultRule
 
-_SERVER_ERROR = 500
 _STALL_SECONDS = 600
 
 
@@ -16,7 +16,7 @@ async def before_create(rule: FaultRule | None) -> None:
         return
     if rule.fault == 'http_500':
         raise HTTPException(
-            status_code=_SERVER_ERROR,
+            status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             detail='scripted internal error',
         )
     if rule.fault == 'stall_before_create':
@@ -43,7 +43,7 @@ async def after_create(
         return
     if rule.fault == 'fail_after_create':
         raise HTTPException(
-            status_code=_SERVER_ERROR,
+            status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             detail='scripted failure after create',
         )
     if rule.fault == 'drop_response_after_create':
