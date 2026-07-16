@@ -3,6 +3,8 @@ from typing import Annotated
 from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel
 
+from fakecloud.faults import behaviors
+from fakecloud.faults.script import FaultScript
 from fakecloud.store import Instance, Store
 
 _CONFLICT = 409
@@ -28,13 +30,18 @@ class CreateRequest(BaseModel):
         return self.type.split('.')[0]
 
 
-def register_routes(app: FastAPI, store: Store) -> None:
+def register_routes(
+    app: FastAPI,
+    store: Store,
+    script: FaultScript,
+) -> None:
     @app.post('/v1/instances', status_code=201)
     async def create_instance(
         request: CreateRequest,
         idempotency_key: Annotated[str, Header()],
         response: Response,
     ) -> dict[str, str | bool]:
+        behaviors.apply_pre_create(script.next_fault(request.name))
         return _create(store, request, idempotency_key, response)
 
     @app.get('/v1/instances')
