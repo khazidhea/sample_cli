@@ -138,6 +138,21 @@ def test_fail_after_create_returns_500_but_creates(fakecloud):
     assert len(server.app.state.store.instances) == 1
 
 
+def test_lookup_faults_degrade_the_answer_channel():
+    client = TestClient(create_app(
+        seed=42,
+        script=[{'match': 'lookup:*', 'fault': 'http_503', 'times': 2}],
+    ))
+    post(client, name='node-11', key='key-11')
+
+    codes = [
+        client.get('/v1/instances', params={'key': 'key-11'}).status_code
+        for _ in range(3)
+    ]
+
+    assert codes == [503, 503, 200]
+
+
 def test_unmatched_names_are_untouched():
     client = TestClient(create_app(
         seed=42,

@@ -23,6 +23,17 @@ async def before_create(rule: FaultRule | None) -> None:
         await asyncio.sleep(_STALL_SECONDS)
 
 
+def apply_lookup(rule: FaultRule | None) -> None:
+    """Degrade the answer channel: scripted status on GET-by-key."""
+    if rule is None:
+        return
+    if rule.fault.startswith('http_'):
+        raise HTTPException(
+            status_code=int(rule.fault.removeprefix('http_')),
+            detail='scripted lookup degradation',
+        )
+
+
 async def after_create(
     rule: FaultRule | None,
     scope: MutableMapping,

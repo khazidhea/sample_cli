@@ -53,6 +53,7 @@ def register_routes(
 
     @app.get('/v1/instances')
     async def lookup_instance(key: str) -> dict[str, str | bool]:
+        behaviors.apply_lookup(script.next_lookup_fault(key))
         record = store.lookup_key(key)
         still_exists = (
             record is not None

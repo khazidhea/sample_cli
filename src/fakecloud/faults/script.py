@@ -30,3 +30,10 @@ class FaultScript:
             if rule.match == match and rule.consume():
                 return rule
         return None
+
+    def next_lookup_fault(self, key: str) -> FaultRule | None:
+        """Lookups match by 'lookup:<key>' or the wildcard form."""
+        exact = self.next_fault(f'lookup:{key}')
+        if exact is not None:
+            return exact
+        return self.next_fault('lookup:*')
