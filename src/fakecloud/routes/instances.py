@@ -12,11 +12,7 @@ from fakecloud.faults.script import FaultRule, FaultScript
 from fakecloud.ratelimit import TokenBucket
 from fakecloud.store import Instance, Store
 
-_REPLAYED = HTTPStatus.OK
-
-_KNOWN_TYPE_FAMILIES = frozenset((
-    'c5', 'c6', 'm5', 'm6', 'r5', 'r6', 't3', 'p4',
-))
+_KNOWN_TYPE_FAMILIES = frozenset(('c5', 'c6', 'm5', 'm6', 'r5', 'r6', 't3', 'p4'))
 
 
 class CreateRequest(BaseModel):
@@ -52,10 +48,7 @@ class ServiceParts:
 def register_routes(app: FastAPI, parts: ServiceParts) -> None:
     @app.post('/v1/instances', status_code=HTTPStatus.CREATED)
     async def create_instance(
-        request: CreateRequest,
-        idempotency_key: Annotated[str, Header()],
-        response: Response,
-        raw_request: Request,
+        request: CreateRequest, idempotency_key: Annotated[str, Header()], response: Response, raw_request: Request
     ) -> dict[str, str | bool]:
         if parts.latency:
             await asyncio.sleep(parts.latency)
@@ -70,15 +63,9 @@ def register_routes(app: FastAPI, parts: ServiceParts) -> None:
     async def lookup_instance(key: str) -> dict[str, str | bool]:
         behaviors.apply_lookup(parts.script.next_lookup_fault(key))
         record = parts.store.lookup_key(key)
-        still_exists = (
-            record is not None
-            and record.instance.instance_id in parts.store.instances
-        )
+        still_exists = record is not None and record.instance.instance_id in parts.store.instances
         if not still_exists:
-            raise HTTPException(
-                status_code=HTTPStatus.NOT_FOUND,
-                detail=f'no instance recorded for key {key}',
-            )
+            raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=f'no instance recorded for key {key}')
         return _instance_body(record.instance)
 
 
@@ -88,9 +75,7 @@ def _enforce_rate(bucket: TokenBucket | None) -> None:
     wait = bucket.try_take()
     if wait is not None:
         raise HTTPException(
-            status_code=HTTPStatus.TOO_MANY_REQUESTS,
-            detail='too fast',
-            headers={'Retry-After': str(int(wait))},
+            status_code=HTTPStatus.TOO_MANY_REQUESTS, detail='too fast', headers={'Retry-After': str(int(wait))}
         )
 
 
@@ -101,30 +86,18 @@ def _create(
     response: Response,
 ) -> dict[str, str | bool]:
     if request.type_family() not in _KNOWN_TYPE_FAMILIES:
-        raise HTTPException(
-            status_code=HTTPStatus.BAD_REQUEST,
-            detail=f'unknown instance type "{request.type}"',
-        )
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=f'unknown instance type "{request.type}"')
     record = store.lookup_key(idempotency_key)
     if record is not None:
         if record.fingerprint != request.fingerprint():
             raise HTTPException(
-                status_code=HTTPStatus.CONFLICT,
-                detail='idempotency key reused with a different payload',
+                status_code=HTTPStatus.CONFLICT, detail='idempotency key reused with a different payload'
             )
-        response.status_code = _REPLAYED
+        response.status_code = HTTPStatus.OK
         return {**_instance_body(record.instance), 'replayed': True}
-    instance = store.create(
-        request.name,
-        key=idempotency_key,
-        fingerprint=request.fingerprint(),
-    )
+    instance = store.create(request.name, key=idempotency_key, fingerprint=request.fingerprint())
     return _instance_body(instance)
 
 
 def _instance_body(instance: Instance) -> dict[str, str | bool]:
-    return {
-        'instance_id': instance.instance_id,
-        'name': instance.name,
-        'state': instance.state,
-    }
+    return {'instance_id': instance.instance_id, 'name': instance.name, 'state': instance.state}

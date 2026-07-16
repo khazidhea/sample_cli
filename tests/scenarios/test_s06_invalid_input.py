@@ -8,13 +8,19 @@ INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
 
 
 def submit_mixed(server, tmp_path):
-    return run_cli([
-        'submit',
-        '--input', str(INSTANCES / 'mixed.jsonl'),
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-    ])
+    return run_cli(
+        [
+            'submit',
+            '--input',
+            str(INSTANCES / 'mixed.jsonl'),
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+        ]
+    )
 
 
 def test_one_bad_job_does_not_abort_the_batch(fakecloud, tmp_path):
@@ -33,17 +39,13 @@ def test_the_rejection_is_terminal_on_attempt_one(fakecloud, tmp_path):
 
     submit_mixed(server, tmp_path)
 
-    [failed] = [
-        job for job in read_jobs(tmp_path / 'state.db')
-        if job['name'] == 'gpu-01'
-    ]
+    jobs = read_jobs(tmp_path / 'state.db')
+    [failed] = [job for job in jobs if job['name'] == 'gpu-01']
     assert failed['status'] == 'failed'
     assert failed['attempts'] == 1
     assert 'z9.mega' in failed['reason']
-    rejections = [
-        event for event in read_events(tmp_path / 'state.db')
-        if event['event'] == 'attempt.rejected'
-    ]
+    events = read_events(tmp_path / 'state.db')
+    rejections = [event for event in events if event['event'] == 'attempt.rejected']
     assert len(rejections) == 1
 
 
@@ -52,10 +54,6 @@ def test_the_servers_message_is_surfaced_verbatim(fakecloud, tmp_path):
 
     outcome = submit_mixed(server, tmp_path)
 
-    errors = [
-        event for event in outcome.stderr_events
-        if event['level'] == 'error'
-    ]
-    assert any(
-        'z9.mega' in str(event.get('error', '')) for event in errors
-    )
+    errors = [event for event in outcome.stderr_events if event['level'] == 'error']
+    messages = [str(event.get('error', '')) for event in errors]
+    assert any('z9.mega' in message for message in messages)

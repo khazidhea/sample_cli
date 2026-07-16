@@ -20,28 +20,12 @@ class EventStream:
     sink: TextIO = field(default_factory=lambda: sys.stderr)
     run_id: str = ''
 
-    def emit_state(
-        self,
-        job: str,
-        op_id: str,
-        from_status: str,
-        to_status: str,
-    ) -> None:
-        fields = {
-            'job': job,
-            'op_id': op_id,
-            'from': from_status,
-            'to': to_status,
-        }
+    def emit_state(self, job: str, op_id: str, from_status: str, to_status: str) -> None:
+        fields = {'job': job, 'op_id': op_id, 'from': from_status, 'to': to_status}
         self.emit('job.state', **fields)
 
     def emit(self, event: str, level: str = 'info', **fields) -> None:
-        line = {
-            'ts': rfc3339(self.clock.now()),
-            'level': level,
-            'event': event,
-            'run_id': self.run_id,
-            **fields,
-        }
+        ts = rfc3339(self.clock.now())
+        line = {'ts': ts, 'level': level, 'event': event, 'run_id': self.run_id, **fields}
         json.dump(line, self.sink)
         self.sink.write('\n')

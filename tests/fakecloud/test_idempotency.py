@@ -3,21 +3,12 @@ from fastapi.testclient import TestClient
 from fakecloud.app import create_app
 from tests.helpers import SEED
 
-PAYLOAD = {
-    'name': 'vault-01',
-    'type': 'c5.xlarge',
-    'region': 'eu-west-1',
-    'image': 'ubuntu-24.04',
-}
+PAYLOAD = {'name': 'vault-01', 'type': 'c5.xlarge', 'region': 'eu-west-1', 'image': 'ubuntu-24.04'}
 KEY = '01J2QV02'
 
 
 def post_instance(client: TestClient, key: str = KEY, **overrides):
-    return client.post(
-        '/v1/instances',
-        json={**PAYLOAD, **overrides},
-        headers={'Idempotency-Key': key},
-    )
+    return client.post('/v1/instances', json={**PAYLOAD, **overrides}, headers={'Idempotency-Key': key})
 
 
 def test_replay_returns_stored_instance_not_a_new_one():

@@ -2,12 +2,7 @@ import unicodedata
 
 from automation_cli.core.hashing import payload_hash
 
-BASE = {
-    'name': 'web-01',
-    'type': 'c5.large',
-    'region': 'eu-west-1',
-    'image': 'ubuntu-24.04',
-}
+BASE = {'name': 'web-01', 'type': 'c5.large', 'region': 'eu-west-1', 'image': 'ubuntu-24.04'}
 
 
 def test_key_order_does_not_change_identity():

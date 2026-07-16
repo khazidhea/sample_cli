@@ -11,12 +11,7 @@ pytestmark = pytest.mark.subprocess
 
 _STARTUP_DEADLINE = 10.0
 
-PAYLOAD = {
-    'name': 'web-01',
-    'type': 'c5.large',
-    'region': 'eu-west-1',
-    'image': 'ubuntu-24.04',
-}
+PAYLOAD = {'name': 'web-01', 'type': 'c5.large', 'region': 'eu-west-1', 'image': 'ubuntu-24.04'}
 
 
 def free_port() -> int:
@@ -52,9 +47,7 @@ def _post_until_up(port: int) -> httpx.Response:
     while time.monotonic() < deadline:
         try:
             return httpx.post(
-                f'http://127.0.0.1:{port}/v1/instances',
-                json=PAYLOAD,
-                headers={'Idempotency-Key': 'smoke'},
+                f'http://127.0.0.1:{port}/v1/instances', json=PAYLOAD, headers={'Idempotency-Key': 'smoke'}
             )
         except httpx.ConnectError:
             time.sleep(0.05)

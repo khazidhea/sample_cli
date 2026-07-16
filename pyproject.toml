@@ -9,7 +9,6 @@ dependencies = [
     "fastapi>=0.115",
     "niquests>=3.14",
     "rfc8785>=0.1.4",
-    "rich>=14",
     "sqlalchemy[asyncio]>=2.0.41",
     "typer>=0.16",
     "uvicorn>=0.35",
@@ -44,9 +43,12 @@ markers = [
 ]
 
 [tool.ruff]
-line-length = 79
+line-length = 120
 target-version = "py313"
 src = ["src", "tests"]
+
+[tool.ruff.format]
+quote-style = "single"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "C4", "UP", "ASYNC", "RUF"]

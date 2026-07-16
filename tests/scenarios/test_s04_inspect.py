@@ -8,22 +8,24 @@ INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
 
 
 def submit_batch(server, tmp_path):
-    return run_cli([
-        'submit',
-        '--input', str(INSTANCES / 'instances.jsonl'),
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-    ])
+    return run_cli(
+        [
+            'submit',
+            '--input',
+            str(INSTANCES / 'instances.jsonl'),
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+        ]
+    )
 
 
 def status(tmp_path, server, args):
-    return run_cli([
-        'status',
-        *args,
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-    ])
+    state_file = str(tmp_path / 'state.db')
+    return run_cli(['status', *args, '--endpoint', server.base_url, '--state-file', state_file])
 
 
 def test_status_answers_from_local_state(fakecloud, tmp_path):
@@ -41,11 +43,7 @@ def test_status_json_is_machine_readable(fakecloud, tmp_path):
     server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
 
-    outcome = status(
-        tmp_path,
-        server,
-        ['cache-01', '--output', 'json'],
-    )
+    outcome = status(tmp_path, server, ['cache-01', '--output', 'json'])
 
     row = json.loads(outcome.stdout)
     assert row['job'] == 'cache-01'
@@ -69,13 +67,10 @@ def test_status_works_while_the_service_is_down(fakecloud, tmp_path):
     server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
     endpoint = server.base_url
+    state_file = str(tmp_path / 'state.db')
     server.stop()
 
-    outcome = run_cli([
-        'status', 'cache-01',
-        '--endpoint', endpoint,
-        '--state-file', str(tmp_path / 'state.db'),
-    ])
+    outcome = run_cli(['status', 'cache-01', '--endpoint', endpoint, '--state-file', state_file])
 
     assert outcome.exit_code == 0
 
@@ -92,17 +87,10 @@ def test_unknown_job_is_exit_one(fakecloud, tmp_path):
 def test_key_and_op_id_select_the_same_operation(fakecloud, tmp_path):
     server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
-    by_name = json.loads(
-        status(tmp_path, server, ['cache-01', '--output', 'json']).stdout,
-    )
+    by_name = json.loads(status(tmp_path, server, ['cache-01', '--output', 'json']).stdout)
 
-    by_key = json.loads(
-        status(
-            tmp_path,
-            server,
-            [by_name['key'], '--output', 'json'],
-        ).stdout,
-    )
+    outcome = status(tmp_path, server, [by_name['key'], '--output', 'json'])
+    by_key = json.loads(outcome.stdout)
 
     assert by_key == by_name
 
@@ -127,9 +115,7 @@ def test_verify_reports_agreement_then_drift(fakecloud, tmp_path):
     assert agreeing.exit_code == 0
     assert 'matches' in agreeing.stdout
 
-    row = json.loads(
-        status(tmp_path, server, ['cache-01', '--output', 'json']).stdout,
-    )
+    row = json.loads(status(tmp_path, server, ['cache-01', '--output', 'json']).stdout)
     store = server.app.state.store
     store.instances.pop(row['instance_id'])
 

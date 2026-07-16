@@ -2,20 +2,11 @@ import json
 
 from tests.helpers import SEED, run_cli
 
-INLINE = [
-    '--name', 'web-01',
-    '--type', 'c5.large',
-    '--region', 'eu-west-1',
-    '--image', 'ubuntu-24.04',
-]
+INLINE = ['--name', 'web-01', '--type', 'c5.large', '--region', 'eu-west-1', '--image', 'ubuntu-24.04']
 
 
 def submit(args, tmp_path):
-    return run_cli([
-        'submit',
-        '--state-file', str(tmp_path / 'state.db'),
-        *args,
-    ])
+    return run_cli(['submit', '--state-file', str(tmp_path / 'state.db'), *args])
 
 
 def assert_rejected_without_a_trace(outcome, tmp_path):
@@ -50,39 +41,23 @@ def test_no_job_at_all_is_a_usage_error(tmp_path):
     assert_rejected_without_a_trace(outcome, tmp_path)
 
 
-def test_endpoint_mismatch_is_refused_without_writes(
-    fakecloud,
-    tmp_path,
-):
+def test_endpoint_mismatch_is_refused_without_writes(fakecloud, tmp_path):
     server = fakecloud(seed=SEED)
-    first = submit(
-        [*INLINE, '--endpoint', server.base_url, '--output', 'json'],
-        tmp_path,
-    )
+    first = submit([*INLINE, '--endpoint', server.base_url, '--output', 'json'], tmp_path)
     assert first.exit_code == 0
     before = (tmp_path / 'state.db').read_bytes()
 
-    mismatched = submit(
-        [*INLINE, '--endpoint', 'http://localhost:9999'],
-        tmp_path,
-    )
+    mismatched = submit([*INLINE, '--endpoint', 'http://localhost:9999'], tmp_path)
 
     assert mismatched.exit_code == 2
     assert (tmp_path / 'state.db').read_bytes() == before
 
 
 def test_broken_file_is_rejected_whole_with_line_numbers(tmp_path):
-    valid = {
-        'name': 'web-01',
-        'type': 'c5.large',
-        'region': 'eu-west-1',
-        'image': 'ubuntu-24.04',
-    }
+    valid = {'name': 'web-01', 'type': 'c5.large', 'region': 'eu-west-1', 'image': 'ubuntu-24.04'}
     broken = tmp_path / 'broken.jsonl'
-    lines = [
-        json.dumps({**valid, 'name': f'web-{index}'})
-        for index in range(9)
-    ]
+    jobs = [{**valid, 'name': f'web-{index}'} for index in range(9)]
+    lines = [json.dumps(job) for job in jobs]
     lines[2] = json.dumps({'name': 'web-2', 'region': 'eu-west-1'})
     lines[6] = '{"name": "web-6", "type":'
     broken.write_text('\n'.join([*lines, '']))

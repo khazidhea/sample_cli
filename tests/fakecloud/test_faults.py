@@ -6,27 +6,16 @@ from fastapi.testclient import TestClient
 from fakecloud.app import create_app
 from tests.helpers import SEED
 
-PAYLOAD = {
-    'name': 'db-01',
-    'type': 'r6.xlarge',
-    'region': 'eu-west-1',
-    'image': 'ubuntu-24.04',
-}
+PAYLOAD = {'name': 'db-01', 'type': 'r6.xlarge', 'region': 'eu-west-1', 'image': 'ubuntu-24.04'}
 
 
 def post(client, name: str = 'db-01', key: str = 'key-db'):
-    return client.post(
-        '/v1/instances',
-        json={**PAYLOAD, 'name': name},
-        headers={'Idempotency-Key': key},
-    )
+    return client.post('/v1/instances', json={**PAYLOAD, 'name': name}, headers={'Idempotency-Key': key})
 
 
 def test_scripted_500_fires_exactly_times_then_clears():
-    client = TestClient(create_app(
-        seed=SEED,
-        script=[{'match': 'db-01', 'fault': 'http_500', 'times': 2}],
-    ))
+    script = [{'match': 'db-01', 'fault': 'http_500', 'times': 2}]
+    client = TestClient(create_app(seed=SEED, script=script))
 
     codes = [post(client).status_code for _ in range(3)]
 
@@ -34,10 +23,8 @@ def test_scripted_500_fires_exactly_times_then_clears():
 
 
 def test_scripted_fault_never_creates_anything():
-    app = create_app(
-        seed=SEED,
-        script=[{'match': 'db-01', 'fault': 'http_500', 'times': 1}],
-    )
+    script = [{'match': 'db-01', 'fault': 'http_500', 'times': 1}]
+    app = create_app(seed=SEED, script=script)
     client = TestClient(app)
 
     post(client)
@@ -49,7 +36,11 @@ def test_rate_limit_answers_429_with_retry_after():
     client = TestClient(create_app(seed=SEED, rate_limit=3.0))
 
     codes = [
-        post(client, name=f'node-{index}', key=f'key-{index}').status_code
+        post(
+            client,
+            name=f'node-{index}',
+            key=f'key-{index}',
+        ).status_code
         for index in range(5)
     ]
 
@@ -61,10 +52,7 @@ def test_rate_limit_answers_429_with_retry_after():
 
 
 def test_stall_before_create_times_out_and_creates_nothing(fakecloud):
-    server = fakecloud(
-        seed=SEED,
-        script=[{'match': 'kafka-01', 'fault': 'stall_before_create'}],
-    )
+    server = fakecloud(seed=SEED, script=[{'match': 'kafka-01', 'fault': 'stall_before_create'}])
 
     with pytest.raises(httpx.ReadTimeout):
         httpx.post(
@@ -75,27 +63,15 @@ def test_stall_before_create_times_out_and_creates_nothing(fakecloud):
         )
 
     assert server.app.state.store.instances == {}
-    lookup = httpx.get(
-        f'{server.base_url}/v1/instances',
-        params={'key': 'key-kafka'},
-    )
+    lookup = httpx.get(f'{server.base_url}/v1/instances', params={'key': 'key-kafka'})
     assert lookup.status_code == 404
 
 
 def test_drop_response_after_create_is_a_transport_error(fakecloud):
-    server = fakecloud(
-        seed=SEED,
-        script=[{
-            'match': 'cache-02',
-            'fault': 'drop_response_after_create',
-            'times': 1,
-        }],
-    )
+    script = [{'match': 'cache-02', 'fault': 'drop_response_after_create', 'times': 1}]
+    server = fakecloud(seed=SEED, script=script)
 
-    torn_connection = (
-        niquests.exceptions.ConnectionError,
-        niquests.exceptions.ChunkedEncodingError,
-    )
+    torn_connection = (niquests.exceptions.ConnectionError, niquests.exceptions.ChunkedEncodingError)
     with pytest.raises(torn_connection):
         niquests.post(
             f'{server.base_url}/v1/instances',
@@ -104,23 +80,14 @@ def test_drop_response_after_create_is_a_transport_error(fakecloud):
             timeout=2,
         )
 
-    lookup = httpx.get(
-        f'{server.base_url}/v1/instances',
-        params={'key': 'key-cache'},
-    )
+    lookup = httpx.get(f'{server.base_url}/v1/instances', params={'key': 'key-cache'})
     assert lookup.status_code == 200
     assert lookup.json()['state'] == 'running'
 
 
 def test_fail_after_create_returns_500_but_creates(fakecloud):
-    server = fakecloud(
-        seed=SEED,
-        script=[{
-            'match': 'vault-01',
-            'fault': 'fail_after_create',
-            'times': 1,
-        }],
-    )
+    script = [{'match': 'vault-01', 'fault': 'fail_after_create', 'times': 1}]
+    server = fakecloud(seed=SEED, script=script)
 
     first = httpx.post(
         f'{server.base_url}/v1/instances',
@@ -140,25 +107,19 @@ def test_fail_after_create_returns_500_but_creates(fakecloud):
 
 
 def test_lookup_faults_degrade_the_answer_channel():
-    client = TestClient(create_app(
-        seed=SEED,
-        script=[{'match': 'lookup:*', 'fault': 'http_503', 'times': 2}],
-    ))
+    script = [{'match': 'lookup:*', 'fault': 'http_503', 'times': 2}]
+    client = TestClient(create_app(seed=SEED, script=script))
     post(client, name='node-11', key='key-11')
 
-    codes = [
-        client.get('/v1/instances', params={'key': 'key-11'}).status_code
-        for _ in range(3)
-    ]
+    lookup_params = {'key': 'key-11'}
+    codes = [client.get('/v1/instances', params=lookup_params).status_code for _ in range(3)]
 
     assert codes == [503, 503, 200]
 
 
 def test_unmatched_names_are_untouched():
-    client = TestClient(create_app(
-        seed=SEED,
-        script=[{'match': 'db-01', 'fault': 'http_500', 'times': 2}],
-    ))
+    script = [{'match': 'db-01', 'fault': 'http_500', 'times': 2}]
+    client = TestClient(create_app(seed=SEED, script=script))
 
     response = post(client, name='web-01', key='key-web')
 

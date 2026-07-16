@@ -37,19 +37,15 @@ _NEXT_MOVES = (
 def print_attention(rows: list[Job], output: str) -> None:
     """Triage output doubles as the runbook: state, reason, move."""
     if output == 'json':
-        typer.echo(json.dumps([
-            {**row_as_dict(job), 'reason': job.reason}
-            for job in rows
-        ]))
+        payload = [{**row_as_dict(job), 'reason': job.reason} for job in rows]
+        typer.echo(json.dumps(payload))
         return
     typer.echo(f'NEEDS ATTENTION ({len(rows)} jobs)')
     for job in rows:
         reason = job.reason or job.status
         move = _next_move(job)
-        typer.echo(
-            f'{job.name}  {job.status}  {reason}'
-            f'  att {job.attempts}  → {move}',
-        )
+        line = f'{job.name}  {job.status}  {reason}  att {job.attempts}  → {move}'
+        typer.echo(line)
 
 
 def _next_move(job: Job) -> str:
@@ -62,9 +58,7 @@ def _next_move(job: Job) -> str:
 def print_history(events: list[Event]) -> None:
     for event in events:
         arrow = _arrow(event.from_status, event.to_status)
-        typer.echo(
-            f'{event.ts}  {event.run_id}  {event.event}  {arrow}',
-        )
+        typer.echo(f'{event.ts}  {event.run_id}  {event.event}  {arrow}')
 
 
 def _text_line(job: Job) -> str:

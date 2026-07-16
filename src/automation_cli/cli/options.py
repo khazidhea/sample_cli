@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -17,38 +17,38 @@ class TuningOpts:
     each dial is read where it matters and forwarded nowhere else.
     """
 
-    concurrency: int = 4
-    max_attempts: int = 5
-    backoff_base: float = 0.5
-    timeout: float = 10.0
-    rate: float = 10.0
-    reconcile_attempts: int = 3
-    drain_grace: float = 5.0
-    stale_after: float = 60.0
+    concurrency: int
+    max_attempts: int
+    backoff_base: float
+    timeout: float
+    rate: float
+    reconcile_attempts: int
+    drain_grace: float
+    stale_after: float
 
 
 @dataclass(frozen=True)
 class StatusOpts:
     common: GlobalOpts
-    selector: str | None = None
-    history: bool = False
-    verify: bool = False
-    attention: bool = False
-    fail_if_any: bool = False
-    stale_after: float = 60.0
+    selector: str | None
+    history: bool
+    verify: bool
+    attention: bool
+    fail_if_any: bool
+    stale_after: float
 
 
 @dataclass(frozen=True)
 class ResumeOpts:
     common: GlobalOpts
-    selector: str | None = None
-    scope_hashes: set[str] | None = None
-    tuning: TuningOpts = field(default_factory=TuningOpts)
+    selector: str | None
+    scope_hashes: set[str] | None
+    tuning: TuningOpts
 
 
 @dataclass(frozen=True)
 class SubmitOpts:
     common: GlobalOpts
     jobs: tuple[dict, ...]
-    force: bool = False
-    tuning: TuningOpts = field(default_factory=TuningOpts)
+    force: bool
+    tuning: TuningOpts

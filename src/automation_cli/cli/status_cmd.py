@@ -5,34 +5,22 @@ import typer
 
 from automation_cli.cli import units
 from automation_cli.cli.options import GlobalOpts, StatusOpts
-from automation_cli.cli.submit_cmd import (
-    DEFAULT_STATE_FILE,
-    EndpointFlag,
-    OutputFlag,
-    StateFileFlag,
-)
+from automation_cli.cli.submit_cmd import DEFAULT_STATE_FILE, EndpointFlag, OutputFlag, StateFileFlag
 from automation_cli.engine.run_status import run_status
 
-JobArg = Annotated[str | None, typer.Argument(
-    metavar='[job]',
-    help='Select by name, payload hash, key, or op id.',
-)]
-HistoryFlag = Annotated[bool, typer.Option(
-    '--history',
-    help='Full event journal for the job.',
-)]
-VerifyFlag = Annotated[bool, typer.Option(
-    '--verify',
-    help='Cross-check the server by idempotency key, report drift.',
-)]
-AttentionFlag = Annotated[bool, typer.Option(
-    '--attention',
-    help='Show only failed, ambiguous, stale in_flight, orphaned pending.',
-)]
-FailIfAnyFlag = Annotated[bool, typer.Option(
-    '--fail-if-any',
-    help='Exit 1 when the attention list is non-empty (cron/CI).',
-)]
+_JOB_HELP = 'Select by name, payload hash, key, or op id.'
+JobArg = Annotated[
+    str | None,
+    typer.Argument(metavar='[job]', help=_JOB_HELP),
+]
+HistoryFlag = Annotated[bool, typer.Option('--history', help='Full event journal for the job.')]
+VerifyFlag = Annotated[bool, typer.Option('--verify', help='Cross-check the server by idempotency key, report drift.')]
+AttentionFlag = Annotated[
+    bool, typer.Option('--attention', help='Show only failed, ambiguous, stale in_flight, orphaned pending.')
+]
+FailIfAnyFlag = Annotated[
+    bool, typer.Option('--fail-if-any', help='Exit 1 when the attention list is non-empty (cron/CI).')
+]
 
 
 def status(
@@ -48,11 +36,7 @@ def status(
 ) -> None:
     """Read state; never writes a row."""
     opts = StatusOpts(
-        common=GlobalOpts(
-            endpoint=endpoint,
-            state_file=state_file,
-            output=output,
-        ),
+        common=GlobalOpts(endpoint=endpoint, state_file=state_file, output=output),
         selector=job,
         history=history,
         verify=verify,

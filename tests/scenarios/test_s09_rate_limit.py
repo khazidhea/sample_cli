@@ -8,16 +8,25 @@ INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
 
 
 def submit_fleet(server, tmp_path):
-    return run_cli([
-        'submit',
-        '--input', str(INSTANCES / 'fleet-20.jsonl'),
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-        '--concurrency', '8',
-        '--rate', '200/s',
-        '--backoff-base', '5ms',
-    ])
+    return run_cli(
+        [
+            'submit',
+            '--input',
+            str(INSTANCES / 'fleet-20.jsonl'),
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+            '--concurrency',
+            '8',
+            '--rate',
+            '200/s',
+            '--backoff-base',
+            '5ms',
+        ]
+    )
 
 
 def test_hidden_rate_limit_is_survived_as_a_set(fakecloud, tmp_path):
@@ -38,22 +47,14 @@ def test_one_429_pauses_globally_and_halves_the_rate(fakecloud, tmp_path):
 
     outcome = submit_fleet(server, tmp_path)
 
-    throttled = [
-        event for event in outcome.stderr_events
-        if event['event'] == 'http.response' and event['status'] == 429
-    ]
+    responses = [event for event in outcome.stderr_events if event['event'] == 'http.response']
+    throttled = [event for event in responses if event['status'] == 429]
     assert throttled
 
-    pause = next(
-        event for event in outcome.stderr_events
-        if event['event'] == 'ratelimit.pause'
-    )
+    pause = next(event for event in outcome.stderr_events if event['event'] == 'ratelimit.pause')
     assert pause['scope'] == 'global'
     assert pause['source'] == 'retry-after'
 
-    adapt = next(
-        event for event in outcome.stderr_events
-        if event['event'] == 'ratelimit.adapt'
-    )
+    adapt = next(event for event in outcome.stderr_events if event['event'] == 'ratelimit.adapt')
     assert adapt['rate_after'] == adapt['rate_before'] / 2
     assert adapt['reason'] == 'http_429'

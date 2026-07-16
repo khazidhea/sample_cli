@@ -4,10 +4,11 @@ from sqlalchemy import or_, select
 
 from automation_cli.state import liveness
 from automation_cli.state.engine import Sessions
-from automation_cli.state.models import Event, Job, Run
+from automation_cli.state.models import LIVE_JOBS, Event, Job, Run
 
 _ALARMING = ('failed', 'ambiguous')
 _MAYBE_ORPHANED = ('in_flight', 'pending')
+_SELECTOR_COLUMNS = (Job.name, Job.hash, Job.key, Job.op_id)
 
 
 async def find_operations(sessions: Sessions, selector: str) -> list[Job]:
@@ -16,45 +17,27 @@ async def find_operations(sessions: Sessions, selector: str) -> list[Job]:
     A name can match several operations — all are returned, newest
     first; key and op id always address exactly one.
     """
+    matches = or_(*[column == selector for column in _SELECTOR_COLUMNS])
+    newest_first = (Job.updated_at.desc(), Job.op_id.desc())
+    by_identity = select(Job).where(matches).order_by(*newest_first)
     async with sessions() as session:
-        rows = await session.scalars(
-            select(Job)
-            .where(or_(
-                Job.name == selector,
-                Job.hash == selector,
-                Job.key == selector,
-                Job.op_id == selector,
-            ))
-            .order_by(Job.updated_at.desc(), Job.op_id.desc()),
-        )
+        rows = await session.scalars(by_identity)
         return list(rows)
 
 
-async def attention_rows(
-    sessions: Sessions,
-    now: datetime,
-    stale_after: float,
-) -> list[Job]:
+async def attention_rows(sessions: Sessions, now: datetime, stale_after: float) -> list[Job]:
     """Everything that won't fix itself: failed, ambiguous, stale
     in_flight, orphaned pending. Healthy rows and superseded
     failures stay out of the way."""
+    unsettled = LIVE_JOBS.where(Job.status.in_(_ALARMING + _MAYBE_ORPHANED))
     async with sessions() as session:
-        rows = list(await session.scalars(
-            select(Job)
-            .where(Job.status.in_(_ALARMING + _MAYBE_ORPHANED))
-            .where(Job.superseded_by.is_(None))
-            .order_by(Job.updated_at),
-        ))
-        dead = await _dead_runs(session, rows, now, stale_after)
+        rows = list(await session.scalars(unsettled.order_by(Job.updated_at)))
         registered = await _registering_runs(session, rows)
+        dead = await _dead_runs(session, rows, registered, now, stale_after)
     return [job for job in rows if _alarms(job, dead, registered)]
 
 
-def _alarms(
-    job: Job,
-    dead: set[str],
-    registered: dict[str, str],
-) -> bool:
+def _alarms(job: Job, dead: set[str], registered: dict[str, str]) -> bool:
     if job.status in _ALARMING:
         return True
     claim_dead = job.claimed_by_run is None or job.claimed_by_run in dead
@@ -65,37 +48,26 @@ def _alarms(
     return claim_dead and origin_dead
 
 
-async def _dead_runs(session, rows, now, stale_after) -> set[str]:
+async def _dead_runs(session, rows, registered, now, stale_after) -> set[str]:
     run_ids = {job.claimed_by_run for job in rows if job.claimed_by_run}
-    events = await session.execute(
-        select(Event.run_id)
-        .where(Event.event == 'job.registered')
-        .where(Event.op_id.in_([job.op_id for job in rows])),
-    )
-    run_ids.update(events.scalars())
-    runs = await session.scalars(
-        select(Run).where(Run.run_id.in_(run_ids)),
-    )
-    return {
-        run.run_id for run in runs
-        if liveness.run_is_dead(run, now, stale_after)
-    }
+    run_ids.update(registered.values())
+    claimants = select(Run).where(Run.run_id.in_(run_ids))
+    runs = await session.scalars(claimants)
+    dead = (run for run in runs if liveness.run_is_dead(run, now, stale_after))
+    return {run.run_id for run in dead}
 
 
 async def _registering_runs(session, rows) -> dict[str, str]:
     events = await session.execute(
         select(Event.op_id, Event.run_id)
         .where(Event.event == 'job.registered')
-        .where(Event.op_id.in_([job.op_id for job in rows])),
+        .where(Event.op_id.in_([job.op_id for job in rows]))
     )
     return dict(events.tuples().all())
 
 
 async def history_of(sessions: Sessions, op_ids: list[str]) -> list[Event]:
+    journal = select(Event).where(Event.op_id.in_(op_ids))
     async with sessions() as session:
-        rows = await session.scalars(
-            select(Event)
-            .where(Event.op_id.in_(op_ids))
-            .order_by(Event.event_id),
-        )
+        rows = await session.scalars(journal.order_by(Event.event_id))
         return list(rows)

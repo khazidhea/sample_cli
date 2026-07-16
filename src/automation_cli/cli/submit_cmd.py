@@ -14,59 +14,29 @@ from automation_cli.render.summary_out import emit_summary
 
 DEFAULT_STATE_FILE = Path('./state.db')
 
-EndpointFlag = Annotated[str, typer.Option(
-    '--endpoint',
-    envvar='AUTOMATION_ENDPOINT',
-    help='Service URL.',
-)]
-StateFileFlag = Annotated[Path, typer.Option(
-    '--state-file',
-    help='SQLite state file, created on first run.',
-)]
-OutputFlag = Annotated[str, typer.Option(
-    '--output',
-    help='Format of the result on stdout: text | json.',
-)]
-InputFlag = Annotated[Path | None, typer.Option(
-    '--input',
-    help='JSONL file of jobs; mutually exclusive with inline flags.',
-)]
-ForceFlag = Annotated[bool, typer.Option(
-    '--force',
-    help='Resubmit an already-succeeded payload as a new operation.',
-)]
-ConcurrencyFlag = Annotated[int, typer.Option(
-    '--concurrency',
-    help='Max in-flight requests.',
-)]
-MaxAttemptsFlag = Annotated[int, typer.Option(
-    '--max-attempts',
-    help='Retry budget per job, per run.',
-)]
-BackoffBaseFlag = Annotated[str, typer.Option(
-    '--backoff-base',
-    help='First retry delay; doubles per attempt, capped at 30s.',
-)]
-TimeoutFlag = Annotated[str, typer.Option(
-    '--timeout',
-    help='Per-request timeout.',
-)]
-RateFlag = Annotated[str, typer.Option(
-    '--rate',
-    help='Starting pace; halves on 429.',
-)]
-ReconcileAttemptsFlag = Annotated[int, typer.Option(
-    '--reconcile-attempts',
-    help='GET-by-key budget per ambiguous row; spent means parked.',
-)]
-DrainGraceFlag = Annotated[str, typer.Option(
-    '--drain-grace',
-    help='On SIGINT/SIGTERM, how long in-flight requests may finish.',
-)]
-StaleAfterFlag = Annotated[str, typer.Option(
-    '--stale-after',
-    help='Heartbeat age past which a run may be declared dead.',
-)]
+EndpointFlag = Annotated[str, typer.Option('--endpoint', envvar='AUTOMATION_ENDPOINT', help='Service URL.')]
+StateFileFlag = Annotated[Path, typer.Option('--state-file', help='SQLite state file, created on first run.')]
+OutputFlag = Annotated[str, typer.Option('--output', help='Format of the result on stdout: text | json.')]
+InputFlag = Annotated[
+    Path | None, typer.Option('--input', help='JSONL file of jobs; mutually exclusive with inline flags.')
+]
+ForceFlag = Annotated[bool, typer.Option('--force', help='Resubmit an already-succeeded payload as a new operation.')]
+ConcurrencyFlag = Annotated[int, typer.Option('--concurrency', help='Max in-flight requests.')]
+MaxAttemptsFlag = Annotated[int, typer.Option('--max-attempts', help='Retry budget per job, per run.')]
+BackoffBaseFlag = Annotated[
+    str, typer.Option('--backoff-base', help='First retry delay; doubles per attempt, capped at 30s.')
+]
+TimeoutFlag = Annotated[str, typer.Option('--timeout', help='Per-request timeout.')]
+RateFlag = Annotated[str, typer.Option('--rate', help='Starting pace; halves on 429.')]
+ReconcileAttemptsFlag = Annotated[
+    int, typer.Option('--reconcile-attempts', help='GET-by-key budget per ambiguous row; spent means parked.')
+]
+DrainGraceFlag = Annotated[
+    str, typer.Option('--drain-grace', help='On SIGINT/SIGTERM, how long in-flight requests may finish.')
+]
+StaleAfterFlag = Annotated[
+    str, typer.Option('--stale-after', help='Heartbeat age past which a run may be declared dead.')
+]
 
 
 def submit(
@@ -93,11 +63,7 @@ def submit(
     validate.ensure_valid_usage(input_file is not None, inline_flags, force)
     jobs = _collect_jobs(input_file, inline_flags)
     opts = SubmitOpts(
-        common=GlobalOpts(
-            endpoint=endpoint,
-            state_file=state_file,
-            output=output,
-        ),
+        common=GlobalOpts(endpoint=endpoint, state_file=state_file, output=output),
         jobs=jobs,
         force=force,
         tuning=parse_tuning(
@@ -111,10 +77,8 @@ def submit(
             stale_after=stale_after,
         ),
     )
-    argv = json.dumps(
-        {'command': 'submit', 'flags': dataclasses.asdict(opts)},
-        default=str,
-    )
+    flags = dataclasses.asdict(opts)
+    argv = json.dumps({'command': 'submit', 'flags': flags}, default=str)
     summary = asyncio.run(run_submit(opts, argv))
     emit_summary(summary, output)
     raise typer.Exit(exit_codes.resolve(summary))
@@ -150,9 +114,4 @@ def _collect_jobs(
     if input_file is not None:
         return tuple(validate.load_batch(input_file))
     name, type_, region, image = inline_flags
-    return ({
-        'name': name,
-        'type': type_,
-        'region': region,
-        'image': image,
-    },)
+    return ({'name': name, 'type': type_, 'region': region, 'image': image},)

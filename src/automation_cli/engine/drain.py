@@ -44,14 +44,6 @@ class DrainController:
             return
         self.draining.set()
         self.stream.emit(
-            vocab.NARRATE_SHUTDOWN_SIGNAL,
-            level='warn',
-            signal=signal.Signals(signum).name,
-            in_flight=self.in_flight,
+            vocab.NARRATE_SHUTDOWN_SIGNAL, level='warn', signal=signal.Signals(signum).name, in_flight=self.in_flight
         )
-        self.stream.emit(
-            vocab.NARRATE_SHUTDOWN_DRAIN,
-            note=(
-                f'waiting up to {self.grace}s for in-flight requests'
-            ),
-        )
+        self.stream.emit(vocab.NARRATE_SHUTDOWN_DRAIN, note=(f'waiting up to {self.grace}s for in-flight requests'))

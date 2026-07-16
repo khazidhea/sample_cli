@@ -10,10 +10,5 @@ app.command()(status)
 app.command()(resume)
 
 
-@app.callback()
-def cli() -> None:
-    """Batch provisioning client for fakecloud."""
-
-
 def main() -> None:
     app()

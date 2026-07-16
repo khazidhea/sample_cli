@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA_VERSION = 1
@@ -12,16 +12,9 @@ class Base(DeclarativeBase):
 class Job(Base):
     __tablename__ = 'jobs'
     __table_args__ = (
-        Index(
-            'ux_jobs_live_hash',
-            'hash',
-            unique=True,
-            sqlite_where=text('superseded_by IS NULL'),
-        ),
+        Index('ux_jobs_live_hash', 'hash', unique=True, sqlite_where=text('superseded_by IS NULL')),
         CheckConstraint(
-            "status IN ('pending', 'in_flight', 'succeeded', 'failed', "
-            "'ambiguous')",
-            name='ck_jobs_status',
+            "status IN ('pending', 'in_flight', 'succeeded', 'failed', 'ambiguous')", name='ck_jobs_status'
         ),
     )
 
@@ -36,32 +29,22 @@ class Job(Base):
     reason: Mapped[str | None] = mapped_column(default=None)
     reconciled: Mapped[bool] = mapped_column(default=False)
     replayed: Mapped[bool] = mapped_column(default=False)
-    superseded_by: Mapped[str | None] = mapped_column(
-        ForeignKey('jobs.op_id'),
-        default=None,
-    )
-    claimed_by_run: Mapped[str | None] = mapped_column(
-        ForeignKey('runs.run_id'),
-        default=None,
-    )
+    superseded_by: Mapped[str | None] = mapped_column(ForeignKey('jobs.op_id'), default=None)
+    claimed_by_run: Mapped[str | None] = mapped_column(ForeignKey('runs.run_id'), default=None)
     claim_epoch: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[str]
+
+
+# The working set: rows the one-live-row-per-hash index still admits.
+LIVE_JOBS = select(Job).where(Job.superseded_by.is_(None))
 
 
 class Event(Base):
     __tablename__ = 'events'
 
-    event_id: Mapped[int] = mapped_column(
-        Integer,
-        primary_key=True,
-        autoincrement=True,
-    )
+    event_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     run_id: Mapped[str] = mapped_column(ForeignKey('runs.run_id'))
-    op_id: Mapped[str | None] = mapped_column(
-        ForeignKey('jobs.op_id'),
-        default=None,
-        index=True,
-    )
+    op_id: Mapped[str | None] = mapped_column(ForeignKey('jobs.op_id'), default=None, index=True)
     ts: Mapped[str]
     event: Mapped[str]
     from_status: Mapped[str | None] = mapped_column(default=None)
@@ -84,9 +67,7 @@ class Run(Base):
 
 class Meta(Base):
     __tablename__ = 'meta'
-    __table_args__ = (
-        CheckConstraint('id = 1', name='ck_meta_single_row'),
-    )
+    __table_args__ = (CheckConstraint('id = 1', name='ck_meta_single_row'),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     schema_version: Mapped[int]

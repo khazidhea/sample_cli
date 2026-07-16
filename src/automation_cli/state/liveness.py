@@ -39,12 +39,7 @@ def run_is_dead(run: Run, now: datetime, stale_after: float) -> bool:
     return _heartbeat_age(run, now) > stale_after
 
 
-def claim_is_dead(
-    job: Job,
-    runs: Mapping[str, Run],
-    now: datetime,
-    stale_after: float,
-) -> bool:
+def claim_is_dead(job: Job, runs: Mapping[str, Run], now: datetime, stale_after: float) -> bool:
     """A claim is dead when no live run holds it."""
     claim_run = runs.get(job.claimed_by_run or '')
     if claim_run is None:
@@ -64,5 +59,5 @@ def _pid_alive(pid: int, recorded_start: str | None) -> bool:
 
 
 def _heartbeat_age(run: Run, now: datetime) -> float:
-    beat = datetime.fromisoformat(run.heartbeat_at.replace('Z', '+00:00'))
+    beat = datetime.fromisoformat(run.heartbeat_at)
     return (now - beat).total_seconds()

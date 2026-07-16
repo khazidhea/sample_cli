@@ -2,12 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import event
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 _BUSY_TIMEOUT_MS = 5000
 
@@ -16,14 +11,12 @@ Sessions = async_sessionmaker[AsyncSession]
 
 @dataclass
 class EngineLease:
-    """Async context manager owning an engine's lifecycle."""
+    """Async context manager owning a read-only engine's lifecycle."""
 
     state_file: Path
-    read_only: bool = False
 
     async def __aenter__(self) -> AsyncEngine:
-        opener = open_ro if self.read_only else open_rw
-        self.engine = opener(self.state_file)
+        self.engine = open_ro(self.state_file)
         return self.engine
 
     async def __aexit__(self, *exc_info) -> None:

@@ -19,10 +19,5 @@ def test_parked_ambiguous_outranks_failed():
 
 
 def test_interrupted_outranks_everything_that_ran():
-    summary = {
-        'succeeded': 4,
-        'failed': 1,
-        'unresolved': 1,
-        'interrupted': True,
-    }
+    summary = {'succeeded': 4, 'failed': 1, 'unresolved': 1, 'interrupted': True}
     assert resolve(summary) == 3

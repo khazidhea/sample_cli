@@ -27,13 +27,9 @@ def test_server_errors_are_retryable_by_policy():
 
 def test_failures_before_the_request_was_sent_are_retryable():
     assert for_transport(TransportFailure.REFUSED) == Verdict.RETRYABLE
-    assert for_transport(
-        TransportFailure.CONNECT_TIMEOUT,
-    ) == Verdict.RETRYABLE
+    assert for_transport(TransportFailure.CONNECT_TIMEOUT) == Verdict.RETRYABLE
 
 
 def test_failures_after_the_request_was_sent_are_ambiguous():
-    assert for_transport(
-        TransportFailure.READ_TIMEOUT,
-    ) == Verdict.AMBIGUOUS
+    assert for_transport(TransportFailure.READ_TIMEOUT) == Verdict.AMBIGUOUS
     assert for_transport(TransportFailure.RESET) == Verdict.AMBIGUOUS

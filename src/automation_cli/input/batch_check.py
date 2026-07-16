@@ -45,18 +45,12 @@ def _check_line(report: BatchReport, line_no: int, line: str) -> None:
     try:
         payload = json.loads(line)
     except json.JSONDecodeError as decode_error:
-        report.errors.append(LineError(
-            line=line_no,
-            message=f'invalid JSON: {decode_error.msg}',
-        ))
+        report.errors.append(LineError(line=line_no, message=f'invalid JSON: {decode_error.msg}'))
         return
     missing = [name for name in REQUIRED_FIELDS if name not in payload]
     if missing:
         fields = ', '.join(f'"{name}"' for name in missing)
-        report.errors.append(LineError(
-            line=line_no,
-            message=f'missing required field {fields}',
-        ))
+        report.errors.append(LineError(line=line_no, message=f'missing required field {fields}'))
         return
     report.jobs.append(payload)
 
@@ -68,10 +62,9 @@ def _check_name_identity(report: BatchReport) -> None:
         digest = payload_hash(job)
         known = seen.setdefault(name, digest)
         if known != digest:
-            report.errors.append(LineError(
-                line=0,
-                message=(
-                    f'name "{name}" carries two different payloads — '
-                    'the name is the logical-job identity'
-                ),
-            ))
+            report.errors.append(
+                LineError(
+                    line=0,
+                    message=(f'name "{name}" carries two different payloads — the name is the logical-job identity'),
+                )
+            )

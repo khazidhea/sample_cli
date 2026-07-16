@@ -4,21 +4,23 @@ from types import MappingProxyType
 from automation_cli.core import status
 from automation_cli.obs import vocab
 
-_STATUS_AFTER = MappingProxyType({
-    vocab.JOB_REGISTERED: status.PENDING,
-    vocab.ATTEMPT_FAILED: status.PENDING,
-    vocab.RECONCILE_NOT_FOUND: status.PENDING,
-    vocab.RETRY_MATCHED: status.PENDING,
-    vocab.ATTEMPT_STARTED: status.IN_FLIGHT,
-    vocab.ATTEMPT_OK: status.SUCCEEDED,
-    vocab.RECONCILE_FOUND: status.SUCCEEDED,
-    vocab.ATTEMPT_REJECTED: status.FAILED,
-    vocab.BUDGET_EXHAUSTED: status.FAILED,
-    vocab.ATTEMPT_TIMEOUT: status.AMBIGUOUS,
-    vocab.ATTEMPT_LOST: status.AMBIGUOUS,
-    vocab.DRAIN_TIMEOUT: status.AMBIGUOUS,
-    vocab.RECOVER_STALE: status.AMBIGUOUS,
-})
+_STATUS_AFTER = MappingProxyType(
+    {
+        vocab.JOB_REGISTERED: status.PENDING,
+        vocab.ATTEMPT_FAILED: status.PENDING,
+        vocab.RECONCILE_NOT_FOUND: status.PENDING,
+        vocab.RETRY_MATCHED: status.PENDING,
+        vocab.ATTEMPT_STARTED: status.IN_FLIGHT,
+        vocab.ATTEMPT_OK: status.SUCCEEDED,
+        vocab.RECONCILE_FOUND: status.SUCCEEDED,
+        vocab.ATTEMPT_REJECTED: status.FAILED,
+        vocab.BUDGET_EXHAUSTED: status.FAILED,
+        vocab.ATTEMPT_TIMEOUT: status.AMBIGUOUS,
+        vocab.ATTEMPT_LOST: status.AMBIGUOUS,
+        vocab.DRAIN_TIMEOUT: status.AMBIGUOUS,
+        vocab.RECOVER_STALE: status.AMBIGUOUS,
+    }
+)
 
 
 def status_after(event: str) -> str | None:

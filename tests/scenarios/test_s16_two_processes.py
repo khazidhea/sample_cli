@@ -13,26 +13,28 @@ INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
 
 
 def spawn_submit(server, tmp_path):
-    return spawn_cli([
-        'submit',
-        '--input', str(INSTANCES / 'fleet-10.jsonl'),
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--backoff-base', '5ms',
-        '--timeout', '10s',
-    ])
+    return spawn_cli(
+        [
+            'submit',
+            '--input',
+            str(INSTANCES / 'fleet-10.jsonl'),
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--backoff-base',
+            '5ms',
+            '--timeout',
+            '10s',
+        ]
+    )
 
 
-def test_two_processes_split_the_work_without_overlap(
-    fakecloud,
-    tmp_path,
-):
+def test_two_processes_split_the_work_without_overlap(fakecloud, tmp_path):
     server = fakecloud(seed=SEED, latency=0.2)
 
     first = spawn_submit(server, tmp_path)
-    first.wait_for_event(
-        lambda event: event.get('event') == 'batch.accepted',
-    )
+    first.wait_for_event(lambda event: event.get('event') == 'batch.accepted')
     second = spawn_submit(server, tmp_path)
 
     assert first.finish(timeout=60) == 0
@@ -50,10 +52,7 @@ def test_two_processes_split_the_work_without_overlap(
     assert_invariants(tmp_path / 'state.db')
 
 
-def test_registration_race_mints_one_key_per_payload(
-    fakecloud,
-    tmp_path,
-):
+def test_registration_race_mints_one_key_per_payload(fakecloud, tmp_path):
     server = fakecloud(seed=SEED, latency=0.1)
 
     first = spawn_submit(server, tmp_path)

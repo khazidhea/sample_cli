@@ -24,10 +24,7 @@ class ConnectionDropper:
 
         async def dropping_send(message) -> None:
             await send(message)
-            should_drop = (
-                scope.get(DROP_FLAG)
-                and message['type'] == 'http.response.start'
-            )
+            should_drop = scope.get(DROP_FLAG) and message['type'] == 'http.response.start'
             if should_drop:
                 raise DropAfterStart()
 

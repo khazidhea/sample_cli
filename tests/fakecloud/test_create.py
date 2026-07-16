@@ -5,21 +5,12 @@ from fastapi.testclient import TestClient
 from fakecloud.app import create_app
 from tests.helpers import SEED
 
-WEB_PAYLOAD = {
-    'name': 'web-01',
-    'type': 'c5.large',
-    'region': 'eu-west-1',
-    'image': 'ubuntu-24.04',
-}
+WEB_PAYLOAD = {'name': 'web-01', 'type': 'c5.large', 'region': 'eu-west-1', 'image': 'ubuntu-24.04'}
 ID_SHAPE = re.compile('^i-0[0-9a-f]{5}$')
 
 
 def create_instance(client: TestClient, key: str = '01J2QK7M') -> dict:
-    response = client.post(
-        '/v1/instances',
-        json=WEB_PAYLOAD,
-        headers={'Idempotency-Key': key},
-    )
+    response = client.post('/v1/instances', json=WEB_PAYLOAD, headers={'Idempotency-Key': key})
     assert response.status_code == 201
     return response.json()
 
@@ -65,9 +56,7 @@ def test_unknown_instance_type_is_a_400_with_the_reason():
     client = TestClient(create_app(seed=SEED))
 
     response = client.post(
-        '/v1/instances',
-        json={**WEB_PAYLOAD, 'type': 'z9.mega'},
-        headers={'Idempotency-Key': 'bad-type-key'},
+        '/v1/instances', json={**WEB_PAYLOAD, 'type': 'z9.mega'}, headers={'Idempotency-Key': 'bad-type-key'}
     )
 
     assert response.status_code == 400

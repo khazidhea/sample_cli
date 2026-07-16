@@ -18,11 +18,7 @@ _BEATS_PER_STALE_WINDOW = 3
 
 
 @asynccontextmanager
-async def open_run(
-    common: GlobalOpts,
-    tuning: TuningOpts,
-    argv: str,
-) -> AsyncIterator[RunContext]:
+async def open_run(common: GlobalOpts, tuning: TuningOpts, argv: str) -> AsyncIterator[RunContext]:
     """The write-run ceremony every state-changing command shares.
 
     Guard the endpoint, own the run's resources, make the run
@@ -33,9 +29,7 @@ async def open_run(
     await guard.ensure_endpoint_matches(common.state_file, common.endpoint)
     async with open_context(common, tuning.rate) as context:
         await _start_run(context, argv)
-        beat = asyncio.ensure_future(
-            _heartbeat(context, tuning.stale_after),
-        )
+        beat = asyncio.ensure_future(_heartbeat(context, tuning.stale_after))
         try:
             yield context
         finally:
@@ -59,12 +53,8 @@ async def seal_run(
     for extra in _EXTRA_COUNTS:
         if counts.get(extra):
             summary[extra] = counts[extra]
-    await runs_repo.finalize(
-        context.sessions,
-        context.run_id,
-        context.now(),
-        exit_codes.resolve(summary),
-    )
+    exit_code = exit_codes.resolve(summary)
+    await runs_repo.finalize(context.sessions, context.run_id, context.now(), exit_code)
     return summary
 
 
@@ -77,28 +67,22 @@ async def _heartbeat(context: RunContext, stale_after: float) -> None:
     interval = stale_after / _BEATS_PER_STALE_WINDOW
     while True:
         await context.clock.sleep(interval)
-        await runs_repo.beat(
-            context.sessions,
-            context.run_id,
-            context.now(),
-        )
+        await runs_repo.beat(context.sessions, context.run_id, context.now())
 
 
 async def _start_run(context: RunContext, argv: str) -> None:
     """Record the run itself before any job work happens."""
     now = context.now()
-    await schema.ensure(
-        context.engine,
-        context.sessions,
-        normalize(context.endpoint),
-        now,
-    )
+    await schema.ensure(context.engine, context.sessions, normalize(context.endpoint), now)
     pid = os.getpid()
-    await runs_repo.insert(context.sessions, Run(
-        run_id=context.run_id,
-        started_at=now,
-        argv=argv,
-        pid=pid,
-        pid_start=pid_start_of(pid),
-        heartbeat_at=now,
-    ))
+    await runs_repo.insert(
+        context.sessions,
+        Run(
+            run_id=context.run_id,
+            started_at=now,
+            argv=argv,
+            pid=pid,
+            pid_start=pid_start_of(pid),
+            heartbeat_at=now,
+        ),
+    )

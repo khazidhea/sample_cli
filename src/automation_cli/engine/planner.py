@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from automation_cli.state import liveness
 from automation_cli.state.engine import Sessions
-from automation_cli.state.models import Job, Run
+from automation_cli.state.models import LIVE_JOBS, Job, Run
 
 _RECOVERABLE = ('ambiguous', 'in_flight', 'pending')
 
@@ -72,23 +72,15 @@ def _in_scope(
 
 async def _recoverable_rows(sessions: Sessions) -> list[Job]:
     async with sessions() as session:
-        rows = await session.scalars(
-            select(Job)
-            .where(Job.status.in_(_RECOVERABLE))
-            .where(Job.superseded_by.is_(None)),
-        )
+        rows = await session.scalars(LIVE_JOBS.where(Job.status.in_(_RECOVERABLE)))
         return list(rows)
 
 
-async def _runs_by_id(
-    sessions: Sessions,
-    rows: list[Job],
-) -> dict[str, Run]:
+async def _runs_by_id(sessions: Sessions, rows: list[Job]) -> dict[str, Run]:
     run_ids = {job.claimed_by_run for job in rows if job.claimed_by_run}
     if not run_ids:
         return {}
+    claimants = select(Run).where(Run.run_id.in_(run_ids))
     async with sessions() as session:
-        runs = await session.scalars(
-            select(Run).where(Run.run_id.in_(run_ids)),
-        )
+        runs = await session.scalars(claimants)
         return {run.run_id: run for run in runs}

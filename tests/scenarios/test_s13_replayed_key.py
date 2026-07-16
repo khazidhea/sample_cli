@@ -2,28 +2,25 @@ from tests.db_reader import read_jobs
 from tests.helpers import SEED, run_cli
 from tests.invariants import assert_invariants
 
-VAULT = [
-    '--name', 'vault-01',
-    '--type', 'c5.xlarge',
-    '--region', 'eu-west-1',
-    '--image', 'ubuntu-24.04',
-]
-FAIL_AFTER = [{
-    'match': 'vault-01',
-    'fault': 'fail_after_create',
-    'times': 1,
-}]
+VAULT = ['--name', 'vault-01', '--type', 'c5.xlarge', '--region', 'eu-west-1', '--image', 'ubuntu-24.04']
+FAIL_AFTER = [{'match': 'vault-01', 'fault': 'fail_after_create', 'times': 1}]
 
 
 def submit_vault(server, tmp_path):
-    return run_cli([
-        'submit',
-        *VAULT,
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-        '--backoff-base', '5ms',
-    ])
+    return run_cli(
+        [
+            'submit',
+            *VAULT,
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+            '--backoff-base',
+            '5ms',
+        ]
+    )
 
 
 def test_retry_is_replayed_not_reexecuted(fakecloud, tmp_path):
@@ -47,8 +44,6 @@ def test_the_replay_is_visible_in_narration(fakecloud, tmp_path):
 
     outcome = submit_vault(server, tmp_path)
 
-    replayed = next(
-        event for event in outcome.stderr_events
-        if event['event'] == 'http.response' and event['status'] == 200
-    )
+    responses = [event for event in outcome.stderr_events if event['event'] == 'http.response']
+    replayed = next(event for event in responses if event['status'] == 200)
     assert replayed['attempt'] == 2

@@ -12,9 +12,7 @@ def parse_duration(text: str) -> float:
     """Parse '500ms' / '10s' / '0.3s' / '2m' into seconds."""
     match = _DURATION_SHAPE.match(text.strip())
     if match is None:
-        raise typer.BadParameter(
-            f'invalid duration {text!r} — use e.g. 500ms, 10s, 2m',
-        )
+        raise typer.BadParameter(f'invalid duration {text!r} — use e.g. 500ms, 10s, 2m')
     scale = _SECONDS_PER_UNIT[match.group('unit')]
     return float(match.group('number')) * scale
 
@@ -23,7 +21,5 @@ def parse_rate(text: str) -> float:
     """Parse '10/s' into requests per second."""
     match = _RATE_SHAPE.match(text.strip())
     if match is None:
-        raise typer.BadParameter(
-            f'invalid rate {text!r} — use e.g. 10/s',
-        )
+        raise typer.BadParameter(f'invalid rate {text!r} — use e.g. 10/s')
     return float(match.group('number'))

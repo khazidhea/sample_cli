@@ -25,11 +25,7 @@ class Verdict(Enum):
     PARKED = 'parked'
 
 
-async def resolve(
-    context: RunContext,
-    job: Job,
-    tuning: TuningOpts,
-) -> Verdict:
+async def resolve(context: RunContext, job: Job, tuning: TuningOpts) -> Verdict:
     """Ask the server what an ambiguous row's outcome really was.
 
     found -> SETTLED: succeeded, no resubmit; 404 -> RETRY: back
@@ -52,26 +48,13 @@ async def resolve(
     return Verdict.PARKED
 
 
-async def _lookup_once(
-    context: RunContext,
-    job: Job,
-    attempt: int,
-    tuning: TuningOpts,
-) -> api.Reply:
+async def _lookup_once(context: RunContext, job: Job, attempt: int, tuning: TuningOpts) -> api.Reply:
     await tx.reconcile_lookup(context.writer, job.op_id)
     context.stream.emit(
-        vocab.RECONCILE_LOOKUP,
-        job=job.name,
-        op_id=job.op_id,
-        attempt=attempt,
-        path=f'/v1/instances?key={job.key}',
+        vocab.RECONCILE_LOOKUP, job=job.name, op_id=job.op_id, attempt=attempt, path=f'/v1/instances?key={job.key}'
     )
-    reply = await api.lookup_by_key(
-        context.http,
-        context.endpoint,
-        job.key,
-        request_timeout=tuning.timeout,
-    )
+    timeout = tuning.timeout
+    reply = await api.lookup_by_key(context.http, context.endpoint, job.key, request_timeout=timeout)
     if reply.status not in {_FOUND, HTTPStatus.NOT_FOUND}:
         context.stream.emit(
             vocab.NARRATE_RECONCILE_ERROR,
@@ -85,11 +68,7 @@ async def _lookup_once(
     return reply
 
 
-async def _record_found(
-    context: RunContext,
-    job: Job,
-    reply: api.Reply,
-) -> None:
+async def _record_found(context: RunContext, job: Job, reply: api.Reply) -> None:
     instance_id = reply.body.get('instance_id')
     context.stream.emit(
         vocab.RECONCILE_FOUND,
@@ -107,18 +86,12 @@ async def _record_not_found(context: RunContext, job: Job) -> None:
         job=job.name,
         op_id=job.op_id,
         status=HTTPStatus.NOT_FOUND,
-        conclusion=(
-            'not processed as of this read — retry safe, same key'
-        ),
+        conclusion=('not processed as of this read — retry safe, same key'),
     )
     await tx.reconcile_not_found(context.writer, job.op_id)
 
 
-async def _record_parked(
-    context: RunContext,
-    job: Job,
-    lookups: int,
-) -> None:
+async def _record_parked(context: RunContext, job: Job, lookups: int) -> None:
     context.stream.emit(
         vocab.RECONCILE_UNAVAILABLE,
         level='error',
@@ -137,15 +110,6 @@ async def _record_parked(
     await tx.park(context.writer, job.op_id)
 
 
-async def _wait_between_lookups(
-    context: RunContext,
-    attempt: int,
-    tuning: TuningOpts,
-) -> None:
-    delay = backoff.next_delay(
-        attempt,
-        base=tuning.backoff_base,
-        cap=_BACKOFF_CAP,
-        rng=context.rng,
-    )
+async def _wait_between_lookups(context: RunContext, attempt: int, tuning: TuningOpts) -> None:
+    delay = backoff.next_delay(attempt, base=tuning.backoff_base, cap=_BACKOFF_CAP, rng=context.rng)
     await context.clock.sleep(delay)

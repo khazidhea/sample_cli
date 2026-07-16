@@ -47,16 +47,9 @@ def resume(
     """Finish what a previous run left."""
     scope_hashes = None
     if input_file is not None:
-        scope_hashes = {
-            payload_hash(payload)
-            for payload in validate.load_batch(input_file)
-        }
+        scope_hashes = {payload_hash(payload) for payload in validate.load_batch(input_file)}
     opts = ResumeOpts(
-        common=GlobalOpts(
-            endpoint=endpoint,
-            state_file=state_file,
-            output=output,
-        ),
+        common=GlobalOpts(endpoint=endpoint, state_file=state_file, output=output),
         selector=job,
         scope_hashes=scope_hashes,
         tuning=parse_tuning(
@@ -70,10 +63,8 @@ def resume(
             stale_after=stale_after,
         ),
     )
-    argv = json.dumps(
-        {'command': 'resume', 'flags': dataclasses.asdict(opts)},
-        default=str,
-    )
+    flags = dataclasses.asdict(opts)
+    argv = json.dumps({'command': 'resume', 'flags': flags}, default=str)
     summary = asyncio.run(run_resume(opts, argv))
     emit_summary(summary, output)
     raise typer.Exit(exit_codes.resolve(summary))

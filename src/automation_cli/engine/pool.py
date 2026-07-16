@@ -13,83 +13,48 @@ from automation_cli.state.repo import jobs as jobs_repo
 
 
 async def submit_pool(
-    context: RunContext,
-    jobs: list[Job],
-    tuning: TuningOpts,
-    controller: DrainController,
+    context: RunContext, jobs: list[Job], tuning: TuningOpts, controller: DrainController
 ) -> dict[str, int]:
     """Drive all jobs through bounded workers; drain on signal."""
     slots = asyncio.Semaphore(tuning.concurrency)
-    tasks = {
-        asyncio.ensure_future(
-            _submit_bounded(context, job, tuning, slots, controller),
-        ): job
-        for job in jobs
-    }
+    workers = [_submit_bounded(context, job, tuning, slots, controller) for job in jobs]
+    tasks = dict(zip(map(asyncio.ensure_future, workers), jobs, strict=True))
     if not tasks:
         return Counter()
-    everything = asyncio.ensure_future(
-        asyncio.gather(*tasks, return_exceptions=False),
-    )
+    everything = asyncio.ensure_future(asyncio.gather(*tasks, return_exceptions=False))
     drain = asyncio.ensure_future(controller.draining.wait())
-    await asyncio.wait(
-        {everything, drain},
-        return_when=asyncio.FIRST_COMPLETED,
-    )
+    await asyncio.wait({everything, drain}, return_when=asyncio.FIRST_COMPLETED)
     if everything.done():
         drain.cancel()
         return await _with_watched(context, tasks, everything.result())
     return await _drain_and_flush(context, tasks, controller, everything)
 
 
-async def _with_watched(
-    context: RunContext,
-    tasks: dict,
-    outcomes: list[str],
-) -> Counter:
+async def _with_watched(context: RunContext, tasks: dict, outcomes: list[str]) -> Counter:
     counts = Counter(outcomes)
     if not counts.pop('claimed_elsewhere', 0):
         return counts
-    watched = [
-        job for job, outcome in zip(tasks.values(), outcomes, strict=True)
-        if outcome == 'claimed_elsewhere'
-    ]
+    paired = zip(tasks.values(), outcomes, strict=True)
+    watched = [job for job, outcome in paired if outcome == 'claimed_elsewhere']
     counts.update(await watch_to_completion(context, watched))
     return counts
 
 
-class _InFlightMark:
-    """Keeps the controller's in-flight gauge honest."""
-
-    def __init__(self, controller: DrainController) -> None:
-        self.controller = controller
-
-    def __enter__(self) -> None:
-        self.controller.in_flight += 1
-
-    def __exit__(self, *exc_info) -> None:
-        self.controller.in_flight -= 1
-
-
 async def _submit_bounded(
-    context: RunContext,
-    job: Job,
-    tuning: TuningOpts,
-    slots: asyncio.Semaphore,
-    controller: DrainController,
+    context: RunContext, job: Job, tuning: TuningOpts, slots: asyncio.Semaphore, controller: DrainController
 ) -> str:
     async with slots:
         if controller.draining.is_set():
             return 'pending'
-        with _InFlightMark(controller):
+        controller.in_flight += 1
+        try:
             return await submit_job(context, job, tuning)
+        finally:
+            controller.in_flight -= 1
 
 
 async def _drain_and_flush(
-    context: RunContext,
-    tasks: dict,
-    controller: DrainController,
-    everything: asyncio.Future,
+    context: RunContext, tasks: dict, controller: DrainController, everything: asyncio.Future
 ) -> dict[str, int]:
     await asyncio.wait(set(tasks), timeout=controller.grace)
     counts: Counter = Counter()
@@ -108,20 +73,11 @@ async def _drain_and_flush(
     return counts
 
 
-async def _mark_drained(
-    context: RunContext,
-    survivors: list[Job],
-) -> Counter:
+async def _mark_drained(context: RunContext, survivors: list[Job]) -> Counter:
     """Cancelled work is pending or ambiguous — the row decides."""
     counts: Counter = Counter()
-    statuses = await jobs_repo.statuses_of(
-        context.sessions,
-        [job.op_id for job in survivors],
-    )
-    in_flight = [
-        job for job in survivors
-        if statuses.get(job.op_id) == 'in_flight'
-    ]
+    statuses = await jobs_repo.statuses_of(context.sessions, [job.op_id for job in survivors])
+    in_flight = [job for job in survivors if statuses.get(job.op_id) == 'in_flight']
     for job in in_flight:
         context.stream.emit(
             vocab.DRAIN_TIMEOUT,
@@ -130,10 +86,8 @@ async def _mark_drained(
             op_id=job.op_id,
             action='mark ambiguous',
         )
-    await asyncio.gather(*[
-        tx.drain_timeout(context.writer, row.op_id)
-        for row in in_flight
-    ])
+    moves = [tx.drain_timeout(context.writer, row.op_id) for row in in_flight]
+    await asyncio.gather(*moves)
     counts['ambiguous'] = len(in_flight)
     counts['pending'] = len(survivors) - len(in_flight)
     return counts

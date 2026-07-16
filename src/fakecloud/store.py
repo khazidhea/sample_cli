@@ -36,10 +36,7 @@ class Store:
     def create(self, name: str, key: str, fingerprint: str) -> Instance:
         ordinal = self.ordinals.get(name, 0) + 1
         self.ordinals[name] = ordinal
-        instance = Instance(
-            instance_id=ids.instance_id(name, self.seed, ordinal),
-            name=name,
-        )
+        instance = Instance(instance_id=ids.instance_id(name, self.seed, ordinal), name=name)
         self.instances[instance.instance_id] = instance
         self.keys[key] = KeyRecord(fingerprint=fingerprint, instance=instance)
         return instance

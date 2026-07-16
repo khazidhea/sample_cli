@@ -8,13 +8,19 @@ INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
 
 
 def submit_batch(server, tmp_path):
-    return run_cli([
-        'submit',
-        '--input', str(INSTANCES / 'instances.jsonl'),
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-    ])
+    return run_cli(
+        [
+            'submit',
+            '--input',
+            str(INSTANCES / 'instances.jsonl'),
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+        ]
+    )
 
 
 def test_rerun_skips_all_three_and_exits_zero(fakecloud, tmp_path):
@@ -54,17 +60,26 @@ def test_rerun_never_contacts_the_service(fakecloud, tmp_path):
 
 
 def force_web01(server, tmp_path):
-    return run_cli([
-        'submit',
-        '--name', 'web-01',
-        '--type', 'c5.large',
-        '--region', 'eu-west-1',
-        '--image', 'ubuntu-24.04',
-        '--force',
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-    ])
+    return run_cli(
+        [
+            'submit',
+            '--name',
+            'web-01',
+            '--type',
+            'c5.large',
+            '--region',
+            'eu-west-1',
+            '--image',
+            'ubuntu-24.04',
+            '--force',
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+        ]
+    )
 
 
 def test_force_mints_a_sibling_operation(fakecloud, tmp_path):
@@ -76,10 +91,8 @@ def test_force_mints_a_sibling_operation(fakecloud, tmp_path):
     assert forced.exit_code == 0
     assert forced.summary()['succeeded'] == 1
     assert forced.summary()['skipped'] == 0
-    web01_rows = [
-        job for job in read_jobs(tmp_path / 'state.db')
-        if job['name'] == 'web-01'
-    ]
+    jobs = read_jobs(tmp_path / 'state.db')
+    web01_rows = [job for job in jobs if job['name'] == 'web-01']
     assert len(web01_rows) == 2
     [old] = [job for job in web01_rows if job['superseded_by']]
     [new] = [job for job in web01_rows if not job['superseded_by']]
@@ -90,10 +103,7 @@ def test_force_mints_a_sibling_operation(fakecloud, tmp_path):
     assert_invariants(tmp_path / 'state.db')
 
 
-def test_after_force_plain_rerun_dedups_from_the_new_row(
-    fakecloud,
-    tmp_path,
-):
+def test_after_force_plain_rerun_dedups_from_the_new_row(fakecloud, tmp_path):
     server = fakecloud(seed=SEED)
     submit_batch(server, tmp_path)
     force_web01(server, tmp_path)
@@ -111,13 +121,8 @@ def test_skips_are_narrated_with_existing_instance(fakecloud, tmp_path):
 
     rerun = submit_batch(server, tmp_path)
 
-    skips = [
-        event for event in rerun.stderr_events
-        if event['event'] == 'job.skipped'
-    ]
-    assert {skip['job'] for skip in skips} == {
-        'web-01', 'db-01', 'cache-01',
-    }
+    skips = [event for event in rerun.stderr_events if event['event'] == 'job.skipped']
+    assert {skip['job'] for skip in skips} == {'web-01', 'db-01', 'cache-01'}
     for skip in skips:
         assert skip['reason'] == 'duplicate'
         assert skip['instance_id'].startswith('i-0')

@@ -9,13 +9,19 @@ INSTANCES = Path(__file__).parent.parent / 'fixtures' / 'jobs'
 
 
 def submit_file(server, tmp_path, jobs_file):
-    return run_cli([
-        'submit',
-        '--input', str(jobs_file),
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-    ])
+    return run_cli(
+        [
+            'submit',
+            '--input',
+            str(jobs_file),
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+        ]
+    )
 
 
 def fixed_file(tmp_path) -> Path:
@@ -34,10 +40,8 @@ def test_corrected_payload_becomes_a_new_operation(fakecloud, tmp_path):
     assert rerun.exit_code == 0
     assert rerun.summary()['skipped'] == 2
     assert rerun.summary()['succeeded'] == 1
-    gpu_rows = [
-        job for job in read_jobs(tmp_path / 'state.db')
-        if job['name'] == 'gpu-01'
-    ]
+    jobs = read_jobs(tmp_path / 'state.db')
+    gpu_rows = [job for job in jobs if job['name'] == 'gpu-01']
     assert len(gpu_rows) == 2
     [old] = [job for job in gpu_rows if job['status'] == 'failed']
     [new] = [job for job in gpu_rows if job['status'] == 'succeeded']
@@ -53,12 +57,18 @@ def test_status_lists_both_generations_newest_first(fakecloud, tmp_path):
     submit_file(server, tmp_path, INSTANCES / 'mixed.jsonl')
     submit_file(server, tmp_path, fixed_file(tmp_path))
 
-    outcome = run_cli([
-        'status', 'gpu-01',
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-    ])
+    outcome = run_cli(
+        [
+            'status',
+            'gpu-01',
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+        ]
+    )
 
     rows = json.loads(outcome.stdout)
     assert len(rows) == 2

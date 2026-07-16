@@ -1,4 +1,5 @@
 import random
+from functools import partial
 
 from automation_cli.core.backoff import next_delay, respect_retry_after
 
@@ -14,10 +15,8 @@ SCHEDULE = (
 
 def delays_for(attempt: int, tries: int = 200) -> list[float]:
     rng = random.Random(42)
-    return [
-        next_delay(attempt, base=BASE, cap=CAP, rng=rng)
-        for _ in range(tries)
-    ]
+    one_delay = partial(next_delay, attempt, base=BASE, cap=CAP, rng=rng)
+    return [one_delay() for _ in range(tries)]
 
 
 def test_delay_grows_exponentially_around_the_schedule():

@@ -26,25 +26,14 @@ class ServerHandle:
 
 
 def start_server(app: FastAPI, port: int = 0) -> ServerHandle:
-    config = uvicorn.Config(
-        app,
-        host='127.0.0.1',
-        port=port,
-        log_level='warning',
-        timeout_graceful_shutdown=0,
-    )
+    config = uvicorn.Config(app, host='127.0.0.1', port=port, log_level='warning', timeout_graceful_shutdown=0)
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     _wait_until_started(server)
     bound_socket = server.servers[0].sockets[0]
     port = bound_socket.getsockname()[1]
-    return ServerHandle(
-        app=app,
-        base_url=f'http://127.0.0.1:{port}',
-        server=server,
-        thread=thread,
-    )
+    return ServerHandle(app=app, base_url=f'http://127.0.0.1:{port}', server=server, thread=thread)
 
 
 def _wait_until_started(server: uvicorn.Server) -> None:

@@ -7,20 +7,15 @@ import typer
 import uvicorn
 
 from fakecloud.app import create_app
-from fakecloud.chaos import Dials
 
 app = typer.Typer(help='Simulated cloud API with injectable failures.')
 
 DEFAULT_SEED = 42
 
-RateLimitFlag = Annotated[str | None, typer.Option(
-    '--rate-limit',
-    help='Hidden 429 threshold, e.g. 5/s.',
-)]
-ScriptFlag = Annotated[Path | None, typer.Option(
-    '--script',
-    help='faults.jsonl: per-name scripted faults for exact replays.',
-)]
+RateLimitFlag = Annotated[str | None, typer.Option('--rate-limit', help='Hidden 429 threshold, e.g. 5/s.')]
+ScriptFlag = Annotated[
+    Path | None, typer.Option('--script', help='faults.jsonl: per-name scripted faults for exact replays.')
+]
 
 
 def serve(
@@ -31,33 +26,19 @@ def serve(
     rate_limit: RateLimitFlag = None,
     latency_ms: Annotated[int, typer.Option('--latency-ms')] = 0,
     fail_rate: Annotated[float, typer.Option('--fail-rate')] = 0,
-    drop_after_create: Annotated[
-        float, typer.Option('--drop-after-create'),
-    ] = 0,
-    fail_after_create: Annotated[
-        float, typer.Option('--fail-after-create'),
-    ] = 0,
 ) -> None:
     """Serve the fake cloud with the given dials and fault script."""
     ts = datetime.now(UTC).isoformat(timespec='seconds')
-    typer.echo(json.dumps({
-        'ts': ts,
-        'level': 'info',
-        'event': 'fakecloud.start',
-        'addr': f'{host}:{port}',
-        'seed': seed,
-    }))
+    addr = f'{host}:{port}'
+    started = {'ts': ts, 'level': 'info', 'event': 'fakecloud.start', 'addr': addr, 'seed': seed}
+    typer.echo(json.dumps(started))
     uvicorn.run(
         create_app(
             seed=seed,
             script=_load_script(script),
             rate_limit=_parse_rate(rate_limit),
             latency=latency_ms / 1000,
-            dials=Dials(
-                fail_rate=fail_rate,
-                drop_after_create=drop_after_create,
-                fail_after_create=fail_after_create,
-            ),
+            fail_rate=fail_rate,
         ),
         host=host,
         port=port,

@@ -10,10 +10,7 @@ _MAX_WAIT_SECONDS = 120.0
 _TERMINAL = ('succeeded', 'failed')
 
 
-async def watch_to_completion(
-    context: RunContext,
-    jobs: list[Job],
-) -> Counter:
+async def watch_to_completion(context: RunContext, jobs: list[Job]) -> Counter:
     """Wait on rows another run claimed until they settle.
 
     The exit code covers the whole batch, so nobody takes credit
@@ -26,16 +23,12 @@ async def watch_to_completion(
     context.stream.emit(
         vocab.NARRATE_CLAIM_WATCH,
         jobs=len(jobs),
-        note='exit code covers the whole batch — waiting for '
-             'their terminal states',
+        note='exit code covers the whole batch — waiting for their terminal states',
     )
     waiting = {job.op_id for job in jobs}
     deadline = context.clock.monotonic() + _MAX_WAIT_SECONDS
     while waiting and context.clock.monotonic() < deadline:
-        statuses = await jobs_repo.statuses_of(
-            context.sessions,
-            sorted(waiting),
-        )
+        statuses = await jobs_repo.statuses_of(context.sessions, sorted(waiting))
         for op_id, status in statuses.items():
             if status in _TERMINAL:
                 counts[status] += 1

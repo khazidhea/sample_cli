@@ -35,41 +35,20 @@ def test_timeout_is_ambiguous():
 
 
 def test_reconcile_found_is_succeeded():
-    events = [
-        'job.registered',
-        'attempt.started',
-        'attempt.timeout',
-        'reconcile.found',
-    ]
+    events = ['job.registered', 'attempt.started', 'attempt.timeout', 'reconcile.found']
     assert fold(events) == 'succeeded'
 
 
 def test_reconcile_not_found_returns_to_pending():
-    events = [
-        'job.registered',
-        'attempt.started',
-        'attempt.timeout',
-        'reconcile.not_found',
-    ]
+    events = ['job.registered', 'attempt.started', 'attempt.timeout', 'reconcile.not_found']
     assert fold(events) == 'pending'
 
 
 def test_retry_matched_reopens_failed_row():
-    events = [
-        'job.registered',
-        'attempt.started',
-        'budget.exhausted',
-        'retry.matched',
-    ]
+    events = ['job.registered', 'attempt.started', 'budget.exhausted', 'retry.matched']
     assert fold(events) == 'pending'
 
 
 def test_bookkeeping_events_do_not_change_status():
-    events = [
-        'job.registered',
-        'attempt.started',
-        'attempt.timeout',
-        'reconcile.lookup',
-        'reconcile.unavailable',
-    ]
+    events = ['job.registered', 'attempt.started', 'attempt.timeout', 'reconcile.lookup', 'reconcile.unavailable']
     assert fold(events) == 'ambiguous'

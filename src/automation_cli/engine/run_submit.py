@@ -20,10 +20,7 @@ async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
         return await _run_to_completion(context, opts)
 
 
-async def _run_to_completion(
-    context: RunContext,
-    opts: SubmitOpts,
-) -> dict[str, int]:
+async def _run_to_completion(context: RunContext, opts: SubmitOpts) -> dict[str, int]:
     controller = DrainController(context.stream, opts.tuning.drain_grace)
     controller.install()
     plan = await dedup.decide(context.sessions, opts.jobs, opts.force)
@@ -37,40 +34,21 @@ async def _run_to_completion(
 def _narrate_skips(context: RunContext, plan: dedup.DedupPlan) -> None:
     for skip in plan.skips:
         context.stream.emit(
-            vocab.NARRATE_JOB_SKIPPED,
-            job=skip.name,
-            reason='duplicate',
-            hash=skip.hash,
-            instance_id=skip.instance_id,
+            vocab.NARRATE_JOB_SKIPPED, job=skip.name, reason='duplicate', hash=skip.hash, instance_id=skip.instance_id
         )
 
 
-async def _collect_jobs(
-    context: RunContext,
-    plan: dedup.DedupPlan,
-) -> list[Job]:
+async def _collect_jobs(context: RunContext, plan: dedup.DedupPlan) -> list[Job]:
     registered = await _register_all(context, plan)
     return registered + await _reopen_retries(context, plan.retries)
 
 
-async def _register_all(
-    context: RunContext,
-    plan: dedup.DedupPlan,
-) -> list[Job]:
+async def _register_all(context: RunContext, plan: dedup.DedupPlan) -> list[Job]:
     if not plan.to_submit:
         return []
     jobs = [_build_job(context, payload) for payload in plan.to_submit]
-    inserted = await jobs_repo.register_batch(
-        context.sessions,
-        jobs,
-        context.run_id,
-        supersedes=plan.supersedes,
-    )
-    context.stream.emit(
-        vocab.NARRATE_BATCH_ACCEPTED,
-        jobs=len(jobs),
-        status=status.PENDING,
-    )
+    inserted = await jobs_repo.register_batch(context.sessions, jobs, context.run_id, supersedes=plan.supersedes)
+    context.stream.emit(vocab.NARRATE_BATCH_ACCEPTED, jobs=len(jobs), status=status.PENDING)
     for job in inserted:
         context.stream.emit(
             vocab.NARRATE_JOB_ACCEPTED,
@@ -83,11 +61,7 @@ async def _register_all(
     return inserted + await _adopt_lost_races(context, jobs, inserted)
 
 
-async def _adopt_lost_races(
-    context: RunContext,
-    wanted: list[Job],
-    inserted: list[Job],
-) -> list[Job]:
+async def _adopt_lost_races(context: RunContext, wanted: list[Job], inserted: list[Job]) -> list[Job]:
     """Two runs can never mint two keys for one payload.
 
     A payload another process registered first keeps that process's
@@ -110,10 +84,7 @@ async def _adopt_lost_races(
     return adopted
 
 
-async def _reopen_retries(
-    context: RunContext,
-    retries: list[Job],
-) -> list[Job]:
+async def _reopen_retries(context: RunContext, retries: list[Job]) -> list[Job]:
     """Reopen matched failed rows: retry.matched, same key.
 
     Rows still pending just continue; dedup shields only success.
@@ -128,10 +99,8 @@ async def _reopen_retries(
             prior_attempts=job.attempts,
             note='payload matches failed row — retrying',
         )
-    await asyncio.gather(*[
-        tx.retry_matched(context.writer, row.op_id)
-        for row in failed_rows
-    ])
+    reopens = [tx.retry_matched(context.writer, row.op_id) for row in failed_rows]
+    await asyncio.gather(*reopens)
     for reopened in failed_rows:
         reopened.status = status.PENDING
     return retries
@@ -139,7 +108,7 @@ async def _reopen_retries(
 
 def _build_job(context: RunContext, payload: dict) -> Job:
     return Job(
-        op_id=context.mint_id('op'),
+        op_id=context.mint_op_id(),
         hash=payload_hash(payload),
         name=payload['name'],
         payload=canonical_bytes(payload).decode(),

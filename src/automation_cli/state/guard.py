@@ -37,7 +37,7 @@ async def ensure_endpoint_matches(state_file: Path, endpoint: str) -> None:
 
 async def _read_meta(state_file: Path) -> Meta | None:
     """A concurrent first run may still be mid-DDL: no meta yet."""
-    async with EngineLease(state_file, read_only=True) as engine:
+    async with EngineLease(state_file) as engine:
         async with sessions_for(engine)() as session:
             try:
                 return await session.scalar(select(Meta))

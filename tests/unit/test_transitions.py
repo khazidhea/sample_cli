@@ -40,13 +40,10 @@ async def register(writer, op_id='op_1', name='web-01', **overrides):
 
 
 async def snapshot_and_journal(writer, op_id):
+    journal = select(Event.event).where(Event.op_id == op_id)
     async with writer.sessions() as session:
         job = await session.get(Job, op_id)
-        events = await session.scalars(
-            select(Event.event)
-            .where(Event.op_id == op_id)
-            .order_by(Event.event_id),
-        )
+        events = await session.scalars(journal.order_by(Event.event_id))
         return job, list(events)
 
 
@@ -81,13 +78,7 @@ def test_happy_path_keeps_journal_and_snapshot_agreeing():
         writer = await fresh_writer()
         job = await register(writer)
         await tx.claim(writer, job.op_id)
-        await tx.succeed(
-            writer,
-            job,
-            instance_id='i-123',
-            replayed=False,
-            http_status=201,
-        )
+        await tx.succeed(writer, job, instance_id='i-123', replayed=False, http_status=201)
         return await assert_journal_agrees(writer, job.op_id)
 
     job, events = drive(scenario())
@@ -109,12 +100,7 @@ def test_bookkeeping_events_leave_the_status_alone():
     job, events = drive(scenario())
     assert job.status == status.AMBIGUOUS
     assert job.reason == 'reconcile_unavailable'
-    assert events == [
-        'attempt.started',
-        'attempt.timeout',
-        'reconcile.lookup',
-        'reconcile.unavailable',
-    ]
+    assert events == ['attempt.started', 'attempt.timeout', 'reconcile.lookup', 'reconcile.unavailable']
 
 
 def test_reconcile_not_found_returns_the_row_to_pending():
@@ -134,18 +120,10 @@ def test_reconcile_not_found_returns_the_row_to_pending():
 def test_fenced_transitions_ignore_rows_claimed_by_another_run():
     async def scenario():
         writer = await fresh_writer()
-        stranger = tx.Writer(
-            sessions=writer.sessions,
-            run_id='r_other',
-            now=lambda: TS,
-        )
+        stranger = tx.Writer(sessions=writer.sessions, run_id='r_other', now=lambda: TS)
         job = await register(writer)
         await tx.claim(writer, job.op_id)
-        await tx.exhaust_budget(
-            stranger,
-            job.op_id,
-            from_status=status.IN_FLIGHT,
-        )
+        await tx.exhaust_budget(stranger, job.op_id, from_status=status.IN_FLIGHT)
         return await assert_journal_agrees(writer, job.op_id)
 
     job, events = drive(scenario())
@@ -156,21 +134,10 @@ def test_fenced_transitions_ignore_rows_claimed_by_another_run():
 def test_success_retires_the_names_failed_generations():
     async def scenario():
         writer = await fresh_writer()
-        await register(
-            writer,
-            op_id='op_old',
-            name='web-01',
-            status=status.FAILED,
-        )
+        await register(writer, op_id='op_old', name='web-01', status=status.FAILED)
         fresh = await register(writer, op_id='op_new', name='web-01')
         await tx.claim(writer, 'op_new')
-        await tx.succeed(
-            writer,
-            fresh,
-            instance_id='i-9',
-            replayed=False,
-            http_status=201,
-        )
+        await tx.succeed(writer, fresh, instance_id='i-9', replayed=False, http_status=201)
         old, old_events = await snapshot_and_journal(writer, 'op_old')
         new, _ = await assert_journal_agrees(writer, 'op_new')
         return old, old_events, new
@@ -186,20 +153,11 @@ def test_retry_matched_reopens_and_clears_the_reason():
         writer = await fresh_writer()
         job = await register(writer)
         await tx.claim(writer, job.op_id)
-        await tx.reject(
-            writer,
-            job.op_id,
-            reason='invalid_input: bad region',
-            http_status=400,
-        )
+        await tx.reject(writer, job.op_id, reason='invalid_input: bad region', http_status=400)
         await tx.retry_matched(writer, job.op_id)
         return await assert_journal_agrees(writer, job.op_id)
 
     job, events = drive(scenario())
     assert job.status == status.PENDING
     assert job.reason is None
-    assert events == [
-        'attempt.started',
-        'attempt.rejected',
-        'retry.matched',
-    ]
+    assert events == ['attempt.started', 'attempt.rejected', 'retry.matched']

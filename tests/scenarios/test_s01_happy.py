@@ -7,23 +7,23 @@ from tests.invariants import assert_invariants
 ULID_SHAPE = re.compile('^[0-9A-HJKMNP-TV-Z]{26}$')
 SHA256_SHAPE = re.compile('^[0-9a-f]{64}$')
 
-WEB01_FLAGS = [
-    '--name', 'web-01',
-    '--type', 'c5.large',
-    '--region', 'eu-west-1',
-    '--image', 'ubuntu-24.04',
-]
+WEB01_FLAGS = ['--name', 'web-01', '--type', 'c5.large', '--region', 'eu-west-1', '--image', 'ubuntu-24.04']
 
 
 def submit_web01(server, tmp_path, extra: list[str] | None = None):
-    return run_cli([
-        'submit',
-        *WEB01_FLAGS,
-        '--endpoint', server.base_url,
-        '--state-file', str(tmp_path / 'state.db'),
-        '--output', 'json',
-        *(extra or []),
-    ])
+    return run_cli(
+        [
+            'submit',
+            *WEB01_FLAGS,
+            '--endpoint',
+            server.base_url,
+            '--state-file',
+            str(tmp_path / 'state.db'),
+            '--output',
+            'json',
+            *(extra or []),
+        ]
+    )
 
 
 def test_single_inline_job_succeeds(fakecloud, tmp_path):
@@ -84,10 +84,9 @@ def test_journal_tells_the_whole_story(fakecloud, tmp_path):
 
     submit_web01(server, tmp_path)
 
-    transitions = [
-        (event['event'], event['from_status'], event['to_status'])
-        for event in read_events(tmp_path / 'state.db')
-    ]
+    transitions = []
+    for event in read_events(tmp_path / 'state.db'):
+        transitions.append((event['event'], event['from_status'], event['to_status']))
     assert transitions == [
         ('job.registered', None, 'pending'),
         ('attempt.started', 'pending', 'in_flight'),
@@ -101,10 +100,7 @@ def test_stderr_narrates_the_run_as_json_events(fakecloud, tmp_path):
 
     outcome = submit_web01(server, tmp_path)
 
-    narrated = [
-        (event['event'], event.get('job'))
-        for event in outcome.stderr_events
-    ]
+    narrated = [(event['event'], event.get('job')) for event in outcome.stderr_events]
     assert ('job.accepted', 'web-01') in narrated
     assert ('http.request', 'web-01') in narrated
     assert ('http.response', 'web-01') in narrated
@@ -119,10 +115,7 @@ def test_accepted_event_carries_key_and_hash(fakecloud, tmp_path):
 
     outcome = submit_web01(server, tmp_path)
 
-    [accepted] = [
-        event for event in outcome.stderr_events
-        if event['event'] == 'job.accepted'
-    ]
+    [accepted] = [event for event in outcome.stderr_events if event['event'] == 'job.accepted']
     assert ULID_SHAPE.match(accepted['key'])
     assert accepted['status'] == 'pending'
 

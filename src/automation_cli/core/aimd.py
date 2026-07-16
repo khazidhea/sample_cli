@@ -33,10 +33,7 @@ class AimdLimiter:
         now = self.clock.monotonic()
         self.next_slot = max(self.next_slot, now) + 1 / self.rate
 
-    def on_rate_limited(
-        self,
-        retry_after: float | None,
-    ) -> tuple[float, float]:
+    def on_rate_limited(self, retry_after: float | None) -> tuple[float, float]:
         """Pause globally, halve the rate; returns (before, after)."""
         now = self.clock.monotonic()
         if retry_after is not None:

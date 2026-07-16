@@ -15,7 +15,6 @@ class CliProcess:
 
     process: subprocess.Popen
     events: list[dict] = field(default_factory=list)
-    lines: list[str] = field(default_factory=list)
     reader: threading.Thread | None = None
 
     def wait_for_event(self, predicate, timeout: float = _WAIT_TIMEOUT):
@@ -46,18 +45,10 @@ class CliProcess:
 
 
 def spawn_cli(args: list[str]) -> CliProcess:
-    process = subprocess.Popen(
-        [sys.executable, '-m', 'automation_cli', *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    command = [sys.executable, '-m', 'automation_cli', *args]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     handle = CliProcess(process=process)
-    handle.reader = threading.Thread(
-        target=_read_stderr,
-        args=(process, handle),
-        daemon=True,
-    )
+    handle.reader = threading.Thread(target=_read_stderr, args=(process, handle), daemon=True)
     handle.reader.start()
     return handle
 
@@ -65,7 +56,6 @@ def spawn_cli(args: list[str]) -> CliProcess:
 def _read_stderr(process: subprocess.Popen, handle: CliProcess) -> None:
     assert process.stderr is not None
     for line in process.stderr:
-        handle.lines.append(line)
         if line.startswith('{'):
             handle.events.append(json.loads(line))
 

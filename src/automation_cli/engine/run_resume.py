@@ -17,10 +17,7 @@ async def run_resume(opts: ResumeOpts, argv: str) -> dict[str, int]:
         return await _resume_to_completion(context, opts)
 
 
-async def _resume_to_completion(
-    context: RunContext,
-    opts: ResumeOpts,
-) -> dict[str, int]:
+async def _resume_to_completion(context: RunContext, opts: ResumeOpts) -> dict[str, int]:
     plan = await planner.collect(
         context.sessions,
         context.clock.now(),
@@ -38,21 +35,30 @@ async def _resume_to_completion(
     return await lifecycle.seal_run(context, counts)
 
 
-async def _work_through(
+async def _work_through(context: RunContext, opts: ResumeOpts, plan: planner.ResumePlan) -> dict[str, int]:
+    await _reclaim_stale(context, plan)
+    counts = dict.fromkeys((status.SUCCEEDED, status.FAILED, 'unresolved'), 0)
+    to_submit = list(plan.pending)
+    await _settle_ambiguous(context, opts, plan, counts, to_submit)
+    controller = DrainController(context.stream, opts.tuning.drain_grace)
+    controller.install()
+    pool_counts = await submit_pool(context, to_submit, opts.tuning, controller)
+    controller.uninstall()
+    for label, count in pool_counts.items():
+        counts[label] = counts.get(label, 0) + count
+    return counts
+
+
+async def _settle_ambiguous(
     context: RunContext,
     opts: ResumeOpts,
     plan: planner.ResumePlan,
-) -> dict[str, int]:
-    await _reclaim_stale(context, plan)
-    counts = dict.fromkeys(
-        (status.SUCCEEDED, status.FAILED, 'unresolved'),
-        0,
-    )
-    to_submit = list(plan.pending)
-    answers = await asyncio.gather(*[
-        reconcile.resolve(context, job, opts.tuning)
-        for job in plan.ambiguous
-    ])
+    counts: dict[str, int],
+    to_submit: list,
+) -> None:
+    """Reconcile every ambiguous row and file it by verdict."""
+    lookups = [reconcile.resolve(context, job, opts.tuning) for job in plan.ambiguous]
+    answers = await asyncio.gather(*lookups)
     for job, answer in zip(plan.ambiguous, answers, strict=True):
         if answer is reconcile.Verdict.RETRY:
             job.status = status.PENDING
@@ -61,24 +67,9 @@ async def _work_through(
             counts['unresolved'] += 1
         else:
             counts[status.SUCCEEDED] += 1
-    controller = DrainController(context.stream, opts.tuning.drain_grace)
-    controller.install()
-    pool_counts = await submit_pool(
-        context,
-        to_submit,
-        opts.tuning,
-        controller,
-    )
-    controller.uninstall()
-    for label, count in pool_counts.items():
-        counts[label] = counts.get(label, 0) + count
-    return counts
 
 
-async def _reclaim_stale(
-    context: RunContext,
-    plan: planner.ResumePlan,
-) -> None:
+async def _reclaim_stale(context: RunContext, plan: planner.ResumePlan) -> None:
     """A stale in_flight row may have reached the server: ambiguous.
 
     Reclaiming bumps the fencing epoch, so a wedged claimant that
@@ -92,17 +83,12 @@ async def _reclaim_stale(
         jobs=[job.name for job in plan.stale_in_flight],
         note='in_flight with no live process — treating as ambiguous',
     )
-    await asyncio.gather(*[
-        tx.reclaim_stale(context.writer, job.op_id)
-        for job in plan.stale_in_flight
-    ])
+    moves = [tx.reclaim_stale(context.writer, job.op_id) for job in plan.stale_in_flight]
+    await asyncio.gather(*moves)
     plan.ambiguous.extend(plan.stale_in_flight)
 
 
-async def _selector_ops(
-    context: RunContext,
-    opts: ResumeOpts,
-) -> set[str] | None:
+async def _selector_ops(context: RunContext, opts: ResumeOpts) -> set[str] | None:
     if opts.selector is None:
         return None
     rows = await queries.find_operations(context.sessions, opts.selector)
