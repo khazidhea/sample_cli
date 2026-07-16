@@ -129,15 +129,7 @@ async def _reopen_retries(
             note='payload matches failed row — retrying',
         )
     await asyncio.gather(*[
-        tx.apply(context.sessions, tx.Change(
-            run_id=context.run_id,
-            op_id=row.op_id,
-            event=vocab.RETRY_MATCHED,
-            from_status=status.FAILED,
-            to_status=status.PENDING,
-            ts=context.now(),
-            fields={'reason': None},
-        ))
+        tx.retry_matched(context.writer, row.op_id)
         for row in failed_rows
     ])
     for reopened in failed_rows:

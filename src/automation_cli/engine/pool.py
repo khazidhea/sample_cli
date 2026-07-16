@@ -1,5 +1,4 @@
 import asyncio
-import json
 from collections import Counter
 
 from automation_cli.cli.options import TuningOpts
@@ -132,15 +131,7 @@ async def _mark_drained(
             action='mark ambiguous',
         )
     await asyncio.gather(*[
-        tx.apply(context.sessions, tx.Change(
-            run_id=context.run_id,
-            op_id=row.op_id,
-            event=vocab.DRAIN_TIMEOUT,
-            from_status='in_flight',
-            to_status='ambiguous',
-            ts=context.now(),
-            detail=json.dumps({'reason': 'drain_grace_expired'}),
-        ))
+        tx.drain_timeout(context.writer, row.op_id)
         for row in in_flight
     ])
     counts['ambiguous'] = len(in_flight)

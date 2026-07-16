@@ -1,9 +1,11 @@
+from http import HTTPStatus
+
 import niquests
 
 from automation_cli.net import api
 from automation_cli.state.models import Job
 
-_FOUND = 200
+_FOUND = HTTPStatus.OK
 _LOOKUP_TIMEOUT = 10.0
 
 

@@ -26,7 +26,7 @@ async def submit_job(
     attempt = 0
     while attempt < tuning.max_attempts:
         attempt += 1
-        claimed = await _claim(context, job, attempt)
+        claimed = await tx.claim(context.writer, job.op_id)
         if not claimed:
             context.stream.emit(
                 vocab.NARRATE_JOB_CLAIM,
@@ -102,16 +102,11 @@ async def _resolve_ambiguity(
 
 async def _give_up_pending(context: RunContext, job: Job) -> str:
     """The budget ran out while the row sat pending after reconcile."""
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.BUDGET_EXHAUSTED,
-        fence_run=context.run_id,
+    await tx.exhaust_budget(
+        context.writer,
+        job.op_id,
         from_status=status.PENDING,
-        to_status=status.FAILED,
-        ts=context.now(),
-        fields={'reason': 'retry_budget_exhausted'},
-    ))
+    )
     return status.FAILED
 
 
@@ -132,29 +127,6 @@ def _notify_rate_limited(context: RunContext, reply: api.Reply) -> None:
         rate_after=after,
         reason='http_429',
     )
-
-
-async def _claim(context: RunContext, job: Job, attempt: int) -> bool:
-    """The claim IS the state transition: exactly one run wins.
-
-    SQLite serializes writers; the loser sees zero rows updated
-    and moves on. Journal row and claim commit together.
-    """
-    landed = await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_STARTED,
-        from_status=status.PENDING,
-        to_status=status.IN_FLIGHT,
-        ts=context.now(),
-        count_attempt=True,
-        require_status=status.PENDING,
-        fields={
-            'claimed_by_run': context.run_id,
-            'claim_epoch': Job.claim_epoch + 1,
-        },
-    ))
-    return landed > 0
 
 
 async def _attempt_once(
@@ -193,10 +165,6 @@ def _verdict_of(reply: api.Reply) -> classify.Verdict:
     if reply.failure is not None:
         return classify.for_transport(reply.failure)
     return classify.for_status(reply.status or 0)
-
-
-def _error_detail(reply: api.Reply) -> str:
-    return json.dumps({'error': reply.describe()})
 
 
 def _narrate_reply(
@@ -242,21 +210,13 @@ async def _record_success(
         status.IN_FLIGHT,
         status.SUCCEEDED,
     )
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_OK,
-        fence_run=context.run_id,
-        from_status=status.IN_FLIGHT,
-        to_status=status.SUCCEEDED,
-        ts=context.now(),
-        detail=json.dumps({'http_status': reply.status}),
-        fields={
-            'instance_id': reply.body.get('instance_id'),
-            'replayed': bool(reply.body.get('replayed', False)),
-        },
-        supersede_failed_of=job.name,
-    ))
+    await tx.succeed(
+        context.writer,
+        job,
+        instance_id=reply.body.get('instance_id'),
+        replayed=bool(reply.body.get('replayed', False)),
+        http_status=reply.status,
+    )
 
 
 async def _record_rejection(
@@ -271,17 +231,12 @@ async def _record_rejection(
         status.IN_FLIGHT,
         status.FAILED,
     )
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_REJECTED,
-        fence_run=context.run_id,
-        from_status=status.IN_FLIGHT,
-        to_status=status.FAILED,
-        ts=context.now(),
-        detail=json.dumps({'http_status': reply.status}),
-        fields={'reason': f'invalid_input: {detail}'},
-    ))
+    await tx.reject(
+        context.writer,
+        job.op_id,
+        reason=f'invalid_input: {detail}',
+        http_status=reply.status,
+    )
 
 
 async def _record_ambiguous(
@@ -295,16 +250,7 @@ async def _record_ambiguous(
         status.IN_FLIGHT,
         status.AMBIGUOUS,
     )
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_TIMEOUT,
-        fence_run=context.run_id,
-        from_status=status.IN_FLIGHT,
-        to_status=status.AMBIGUOUS,
-        ts=context.now(),
-        detail=_error_detail(reply),
-    ))
+    await tx.mark_ambiguous(context.writer, job.op_id, reply.describe())
 
 
 async def _record_retryable(
@@ -320,28 +266,14 @@ async def _record_retryable(
             status.IN_FLIGHT,
             status.FAILED,
         )
-        await tx.apply(context.sessions, tx.Change(
-            run_id=context.run_id,
-            op_id=job.op_id,
-            event=vocab.BUDGET_EXHAUSTED,
-            fence_run=context.run_id,
+        await tx.exhaust_budget(
+            context.writer,
+            job.op_id,
             from_status=status.IN_FLIGHT,
-            to_status=status.FAILED,
-            ts=context.now(),
-            detail=_error_detail(reply),
-            fields={'reason': 'retry_budget_exhausted'},
-        ))
+            error=reply.describe(),
+        )
         return
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_FAILED,
-        fence_run=context.run_id,
-        from_status=status.IN_FLIGHT,
-        to_status=status.PENDING,
-        ts=context.now(),
-        detail=_error_detail(reply),
-    ))
+    await tx.return_to_pending(context.writer, job.op_id, reply.describe())
 
 
 async def _wait_before_retry(

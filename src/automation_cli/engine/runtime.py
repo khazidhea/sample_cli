@@ -12,6 +12,7 @@ from automation_cli.core import ulid
 from automation_cli.core.aimd import AimdLimiter
 from automation_cli.core.clock import Clock, SystemClock, rfc3339
 from automation_cli.obs.stream import EventStream
+from automation_cli.state import tx
 from automation_cli.state.engine import Sessions, open_rw, sessions_for
 
 _JITTER_SEED_ENV = 'AUTOMATION_JITTER_SEED'
@@ -45,6 +46,15 @@ class RunContext:
 
     def now(self) -> str:
         return rfc3339(self.clock.now())
+
+    @property
+    def writer(self) -> tx.Writer:
+        """The run's pen for journal+snapshot transitions."""
+        return tx.Writer(
+            sessions=self.sessions,
+            run_id=self.run_id,
+            now=self.now,
+        )
 
     def mint(self) -> str:
         return ulid.mint(self.rng, _epoch_ms(self.clock))

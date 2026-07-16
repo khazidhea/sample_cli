@@ -1,4 +1,4 @@
-import json
+from http import HTTPStatus
 
 from automation_cli.cli.options import TuningOpts
 from automation_cli.core import backoff, status
@@ -8,8 +8,7 @@ from automation_cli.obs import vocab
 from automation_cli.state import tx
 from automation_cli.state.models import Job
 
-_FOUND = 200
-_NOT_FOUND = 404
+_FOUND = HTTPStatus.OK
 _BACKOFF_CAP = 30.0
 
 
@@ -31,7 +30,7 @@ async def resolve(
         if reply.status == _FOUND:
             await _record_found(context, job, reply)
             return status.SUCCEEDED
-        if reply.status == _NOT_FOUND:
+        if reply.status == HTTPStatus.NOT_FOUND:
             await _record_not_found(context, job)
             return status.PENDING
         if attempt < tuning.reconcile_attempts:
@@ -46,14 +45,7 @@ async def _lookup_once(
     attempt: int,
     tuning: TuningOpts,
 ) -> api.Reply:
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.RECONCILE_LOOKUP,
-        from_status=status.AMBIGUOUS,
-        to_status=status.AMBIGUOUS,
-        ts=context.now(),
-    ))
+    await tx.reconcile_lookup(context.writer, job.op_id)
     context.stream.emit(
         vocab.RECONCILE_LOOKUP,
         job=job.name,
@@ -67,7 +59,7 @@ async def _lookup_once(
         job.key,
         request_timeout=tuning.timeout,
     )
-    if reply.status not in {_FOUND, _NOT_FOUND}:
+    if reply.status not in {_FOUND, HTTPStatus.NOT_FOUND}:
         context.stream.emit(
             vocab.NARRATE_RECONCILE_ERROR,
             level='error',
@@ -93,17 +85,7 @@ async def _record_found(
         instance_id=instance_id,
         server_state=reply.body.get('state'),
     )
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.RECONCILE_FOUND,
-        from_status=status.AMBIGUOUS,
-        to_status=status.SUCCEEDED,
-        ts=context.now(),
-        detail=json.dumps({'instance_id': instance_id}),
-        fields={'instance_id': instance_id, 'reconciled': True},
-        supersede_failed_of=job.name,
-    ))
+    await tx.reconcile_found(context.writer, job, instance_id)
 
 
 async def _record_not_found(context: RunContext, job: Job) -> None:
@@ -111,19 +93,12 @@ async def _record_not_found(context: RunContext, job: Job) -> None:
         vocab.RECONCILE_NOT_FOUND,
         job=job.name,
         op_id=job.op_id,
-        status=_NOT_FOUND,
+        status=HTTPStatus.NOT_FOUND,
         conclusion=(
             'not processed as of this read — retry safe, same key'
         ),
     )
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.RECONCILE_NOT_FOUND,
-        from_status=status.AMBIGUOUS,
-        to_status=status.PENDING,
-        ts=context.now(),
-    ))
+    await tx.reconcile_not_found(context.writer, job.op_id)
 
 
 async def _record_parked(
@@ -146,15 +121,7 @@ async def _record_parked(
         status=status.AMBIGUOUS,
         note='outcome unknown — will reconcile on resume',
     )
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.RECONCILE_UNAVAILABLE,
-        from_status=status.AMBIGUOUS,
-        to_status=status.AMBIGUOUS,
-        ts=context.now(),
-        fields={'reason': 'reconcile_unavailable'},
-    ))
+    await tx.park(context.writer, job.op_id)
 
 
 async def _wait_between_lookups(

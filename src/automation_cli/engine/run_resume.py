@@ -8,7 +8,6 @@ from automation_cli.engine.pool import submit_pool
 from automation_cli.engine.runtime import RunContext
 from automation_cli.obs import vocab
 from automation_cli.state import tx
-from automation_cli.state.models import Job
 from automation_cli.state.repo import queries
 
 
@@ -94,18 +93,7 @@ async def _reclaim_stale(
         note='in_flight with no live process — treating as ambiguous',
     )
     await asyncio.gather(*[
-        tx.apply(context.sessions, tx.Change(
-            run_id=context.run_id,
-            op_id=job.op_id,
-            event=vocab.RECOVER_STALE,
-            from_status=status.IN_FLIGHT,
-            to_status=status.AMBIGUOUS,
-            ts=context.now(),
-            fields={
-                'claimed_by_run': context.run_id,
-                'claim_epoch': Job.claim_epoch + 1,
-            },
-        ))
+        tx.reclaim_stale(context.writer, job.op_id)
         for job in plan.stale_in_flight
     ])
     plan.ambiguous.extend(plan.stale_in_flight)
