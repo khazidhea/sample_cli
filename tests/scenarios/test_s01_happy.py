@@ -96,6 +96,37 @@ def test_journal_tells_the_whole_story(fakecloud, tmp_path):
     assert_invariants(tmp_path / 'state.db')
 
 
+def test_stderr_narrates_the_run_as_json_events(fakecloud, tmp_path):
+    server = fakecloud(seed=42)
+
+    outcome = submit_web01(server, tmp_path)
+
+    narrated = [
+        (event['event'], event.get('job'))
+        for event in outcome.stderr_events
+    ]
+    assert ('job.accepted', 'web-01') in narrated
+    assert ('http.request', 'web-01') in narrated
+    assert ('http.response', 'web-01') in narrated
+    for event in outcome.stderr_events:
+        assert 'ts' in event
+        assert 'level' in event
+        assert event['run_id'].startswith('r_')
+
+
+def test_accepted_event_carries_key_and_hash(fakecloud, tmp_path):
+    server = fakecloud(seed=42)
+
+    outcome = submit_web01(server, tmp_path)
+
+    [accepted] = [
+        event for event in outcome.stderr_events
+        if event['event'] == 'job.accepted'
+    ]
+    assert ULID_SHAPE.match(accepted['key'])
+    assert accepted['status'] == 'pending'
+
+
 def test_run_row_records_argv_and_exit_code(fakecloud, tmp_path):
     server = fakecloud(seed=42)
 
