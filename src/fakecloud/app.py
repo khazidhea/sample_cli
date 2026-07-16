@@ -11,6 +11,7 @@ def create_app(
     seed: int,
     script: list[dict] | None = None,
     rate_limit: float | None = None,
+    latency: float = 0,
 ) -> FastAPI:
     app = FastAPI(title='fakecloud')
     store = Store(seed=seed)
@@ -19,7 +20,7 @@ def create_app(
     _install_request_counter(app)
     app.add_middleware(ConnectionDropper)
     bucket = TokenBucket(rate_limit) if rate_limit else None
-    register_routes(app, store, FaultScript(script), bucket)
+    register_routes(app, store, FaultScript(script), bucket, latency)
     return app
 
 

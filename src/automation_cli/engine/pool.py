@@ -5,6 +5,7 @@ from collections import Counter
 from automation_cli.engine.attempt import AttemptPolicy, submit_job
 from automation_cli.engine.drain import DrainController
 from automation_cli.engine.runtime import RunContext
+from automation_cli.engine.watch import watch_to_completion
 from automation_cli.obs import vocab
 from automation_cli.state import tx
 from automation_cli.state.models import Job
@@ -38,8 +39,24 @@ async def submit_pool(
     )
     if everything.done():
         drain.cancel()
-        return Counter(everything.result())
+        return await _with_watched(context, tasks, everything.result())
     return await _drain_and_flush(context, tasks, controller, everything)
+
+
+async def _with_watched(
+    context: RunContext,
+    tasks: dict,
+    outcomes: list[str],
+) -> Counter:
+    counts = Counter(outcomes)
+    if not counts.pop('claimed_elsewhere', 0):
+        return counts
+    watched = [
+        job for job, outcome in zip(tasks.values(), outcomes, strict=True)
+        if outcome == 'claimed_elsewhere'
+    ]
+    counts.update(await watch_to_completion(context, watched))
+    return counts
 
 
 class _InFlightMark:

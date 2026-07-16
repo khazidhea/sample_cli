@@ -1,9 +1,12 @@
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from automation_cli.obs import vocab
 from automation_cli.state.engine import Sessions
 from automation_cli.state.models import Event, Job
+
+_LIVE_ROW_CONDITION = text('superseded_by IS NULL')
 
 
 async def register_batch(
@@ -11,27 +14,67 @@ async def register_batch(
     jobs: list[Job],
     run_id: str,
     supersedes: dict[str, str] | None = None,
-) -> None:
+) -> list[Job]:
     """Insert all jobs and their events in one transaction.
 
     The plan is durable before the first request leaves — even if
     the very first POST hangs, a later run knows the whole batch.
-    ``supersedes`` maps a job's hash to the live op_id its forced
-    registration supersedes, in the same transaction.
+    Registration is race-safe: inserts run against the one-live-
+    row-per-hash index, and a payload another process registered
+    first is simply not ours — the caller adopts the winner's row.
+    Returns the jobs this run actually registered.
     """
     old_ops = supersedes or {}
+    inserted = []
     async with sessions() as session, session.begin():
         await _apply_supersedes(session, jobs, old_ops, run_id)
-        for job in jobs:
-            session.add(job)
-            session.add(Event(
-                run_id=run_id,
-                op_id=job.op_id,
-                ts=job.updated_at,
-                event=vocab.JOB_REGISTERED,
-                from_status=None,
-                to_status=job.status,
-            ))
+        queue = list(jobs)
+        while queue:
+            job = queue.pop(0)
+            landed = await session.execute(_racing_insert(job))
+            if landed.rowcount:
+                inserted.append(job)
+                session.add(Event(
+                    run_id=run_id,
+                    op_id=job.op_id,
+                    ts=job.updated_at,
+                    event=vocab.JOB_REGISTERED,
+                    from_status=None,
+                    to_status=job.status,
+                ))
+    return inserted
+
+
+async def live_by_hashes(
+    sessions: Sessions,
+    hashes: set[str],
+) -> list[Job]:
+    async with sessions() as session:
+        rows = await session.scalars(
+            select(Job)
+            .where(Job.hash.in_(hashes))
+            .where(Job.superseded_by.is_(None)),
+        )
+        return list(rows)
+
+
+def _racing_insert(job: Job):
+    return sqlite_insert(Job).values(
+        op_id=job.op_id,
+        hash=job.hash,
+        name=job.name,
+        payload=job.payload,
+        key=job.key,
+        status=job.status,
+        attempts=0,
+        reconciled=False,
+        replayed=False,
+        claim_epoch=0,
+        updated_at=job.updated_at,
+    ).on_conflict_do_nothing(
+        index_elements=['hash'],
+        index_where=_LIVE_ROW_CONDITION,
+    )
 
 
 async def statuses_of(

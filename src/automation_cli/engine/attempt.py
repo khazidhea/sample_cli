@@ -44,19 +44,38 @@ async def submit_job(
     attempt = 0
     while attempt < policy.max_attempts:
         attempt += 1
-        reply = await _attempt_once(context, job, attempt, policy)
-        outcome = await _settle(context, job, reply, policy)
-        if outcome == _CONTINUE:
-            continue
-        if outcome is not None:
+        claimed = await _claim(context, job, attempt)
+        if not claimed:
+            context.stream.emit(
+                vocab.NARRATE_JOB_CLAIM,
+                job=job.name,
+                op_id=job.op_id,
+                outcome='already_claimed',
+            )
+            return 'claimed_elsewhere'
+        outcome = await _drive_attempt(context, job, attempt, policy)
+        if outcome != _CONTINUE:
             return outcome
-        _notify_rate_limited(context, reply)
-        exhausted = attempt == policy.max_attempts
-        await _record_retryable(context, job, reply, exhausted=exhausted)
-        if exhausted:
-            return 'failed'
-        await _wait_before_retry(context, job, attempt, policy, reply)
     return await _give_up_pending(context, job)
+
+
+async def _drive_attempt(
+    context: RunContext,
+    job: Job,
+    attempt: int,
+    policy: AttemptPolicy,
+) -> str:
+    reply = await _attempt_once(context, job, attempt, policy)
+    outcome = await _settle(context, job, reply, policy)
+    if outcome is not None:
+        return outcome
+    _notify_rate_limited(context, reply)
+    exhausted = attempt == policy.max_attempts
+    await _record_retryable(context, job, reply, exhausted=exhausted)
+    if exhausted:
+        return 'failed'
+    await _wait_before_retry(context, job, attempt, policy, reply)
+    return _CONTINUE
 
 
 async def _settle(
@@ -109,6 +128,7 @@ async def _give_up_pending(context: RunContext, job: Job) -> str:
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.BUDGET_EXHAUSTED,
+        fence_run=context.run_id,
         from_status='pending',
         to_status='failed',
         ts=context.now(),
@@ -137,6 +157,29 @@ def _notify_rate_limited(context: RunContext, reply: api.Reply) -> None:
     )
 
 
+async def _claim(context: RunContext, job: Job, attempt: int) -> bool:
+    """The claim IS the state transition: exactly one run wins.
+
+    SQLite serializes writers; the loser sees zero rows updated
+    and moves on. Journal row and claim commit together.
+    """
+    landed = await tx.apply(context.sessions, tx.Change(
+        run_id=context.run_id,
+        op_id=job.op_id,
+        event=vocab.ATTEMPT_STARTED,
+        from_status='pending',
+        to_status='in_flight',
+        ts=context.now(),
+        count_attempt=True,
+        require_status='pending',
+        fields={
+            'claimed_by_run': context.run_id,
+            'claim_epoch': Job.claim_epoch + 1,
+        },
+    ))
+    return landed > 0
+
+
 async def _attempt_once(
     context: RunContext,
     job: Job,
@@ -145,19 +188,6 @@ async def _attempt_once(
 ) -> api.Reply:
     if context.limiter is not None:
         await context.limiter.acquire()
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_STARTED,
-        from_status='pending',
-        to_status='in_flight',
-        ts=context.now(),
-        count_attempt=True,
-        fields={
-            'claimed_by_run': context.run_id,
-            'claim_epoch': Job.claim_epoch + 1,
-        },
-    ))
     context.stream.emit_state(job.name, job.op_id, 'pending', 'in_flight')
     context.stream.emit(
         vocab.NARRATE_HTTP_REQUEST,
@@ -226,6 +256,7 @@ async def _record_success(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.ATTEMPT_OK,
+        fence_run=context.run_id,
         from_status='in_flight',
         to_status='succeeded',
         ts=context.now(),
@@ -249,6 +280,7 @@ async def _record_rejection(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.ATTEMPT_REJECTED,
+        fence_run=context.run_id,
         from_status='in_flight',
         to_status='failed',
         ts=context.now(),
@@ -267,6 +299,7 @@ async def _record_ambiguous(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.ATTEMPT_TIMEOUT,
+        fence_run=context.run_id,
         from_status='in_flight',
         to_status='ambiguous',
         ts=context.now(),
@@ -286,6 +319,7 @@ async def _record_retryable(
             run_id=context.run_id,
             op_id=job.op_id,
             event=vocab.BUDGET_EXHAUSTED,
+            fence_run=context.run_id,
             from_status='in_flight',
             to_status='failed',
             ts=context.now(),
@@ -297,6 +331,7 @@ async def _record_retryable(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.ATTEMPT_FAILED,
+        fence_run=context.run_id,
         from_status='in_flight',
         to_status='pending',
         ts=context.now(),

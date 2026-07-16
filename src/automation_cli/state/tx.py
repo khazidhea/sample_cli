@@ -21,11 +21,22 @@ class Change:
     fields: dict = field(default_factory=dict)
     count_attempt: bool = False
     supersede_failed_of: str | None = None
+    require_status: str | None = None
+    fence_run: str | None = None
 
 
-async def apply(sessions: Sessions, change: Change) -> None:
-    """Append the journal event and update the snapshot in one tx."""
+async def apply(sessions: Sessions, change: Change) -> int:
+    """Append the journal event and update the snapshot in one tx.
+
+    The update is conditional when the change carries a claim
+    requirement or a fence; a lost race updates zero rows and
+    journals nothing — the loser learns from the return value.
+    """
     async with sessions() as session, session.begin():
+        landed = await session.execute(_statement_for(change))
+        rowcount = landed.rowcount
+        if rowcount == 0:
+            return 0
         session.add(Event(
             run_id=change.run_id,
             op_id=change.op_id,
@@ -35,13 +46,18 @@ async def apply(sessions: Sessions, change: Change) -> None:
             to_status=change.to_status,
             detail=change.detail,
         ))
-        await session.execute(
-            update(Job)
-            .where(Job.op_id == change.op_id)
-            .values(**_snapshot_values(change)),
-        )
         if change.supersede_failed_of is not None:
             await _supersede_failed_generations(session, change)
+    return rowcount
+
+
+def _statement_for(change: Change):
+    statement = update(Job).where(Job.op_id == change.op_id)
+    if change.require_status is not None:
+        statement = statement.where(Job.status == change.require_status)
+    if change.fence_run is not None:
+        statement = statement.where(Job.claimed_by_run == change.fence_run)
+    return statement.values(**_snapshot_values(change))
 
 
 async def _supersede_failed_generations(

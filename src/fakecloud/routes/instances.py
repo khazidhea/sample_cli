@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
@@ -36,6 +37,7 @@ def register_routes(
     store: Store,
     script: FaultScript,
     bucket: TokenBucket | None = None,
+    latency: float = 0,
 ) -> None:
     @app.post('/v1/instances', status_code=201)
     async def create_instance(
@@ -44,6 +46,8 @@ def register_routes(
         response: Response,
         raw_request: Request,
     ) -> dict[str, str | bool]:
+        if latency:
+            await asyncio.sleep(latency)
         _enforce_rate(bucket)
         rule = script.next_fault(request.name)
         await behaviors.before_create(rule)

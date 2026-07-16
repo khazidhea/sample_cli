@@ -102,7 +102,7 @@ async def _register_all(
     if not plan.to_submit:
         return []
     jobs = [_build_job(context, payload) for payload in plan.to_submit]
-    await jobs_repo.register_batch(
+    inserted = await jobs_repo.register_batch(
         context.sessions,
         jobs,
         context.run_id,
@@ -113,7 +113,7 @@ async def _register_all(
         jobs=len(jobs),
         status='pending',
     )
-    for job in jobs:
+    for job in inserted:
         context.stream.emit(
             vocab.NARRATE_JOB_ACCEPTED,
             job=job.name,
@@ -122,7 +122,34 @@ async def _register_all(
             hash=job.hash,
             status='pending',
         )
-    return jobs
+    return inserted + await _adopt_lost_races(context, jobs, inserted)
+
+
+async def _adopt_lost_races(
+    context: RunContext,
+    wanted: list[Job],
+    inserted: list[Job],
+) -> list[Job]:
+    """Two runs can never mint two keys for one payload.
+
+    A payload another process registered first keeps that process's
+    row and key; this run adopts the winner's row and continues it.
+    """
+    lost = {job.hash for job in wanted} - {job.hash for job in inserted}
+    if not lost:
+        return []
+    adopted = await jobs_repo.live_by_hashes(context.sessions, lost)
+    for row in adopted:
+        context.stream.emit(
+            vocab.NARRATE_JOB_ACCEPTED,
+            job=row.name,
+            op_id=row.op_id,
+            key=row.key,
+            hash=row.hash,
+            status=row.status,
+            note='adopted — registered first by another run',
+        )
+    return adopted
 
 
 async def _reopen_retries(

@@ -39,6 +39,8 @@ NARRATE_SHUTDOWN_SIGNAL = 'shutdown.signal'
 NARRATE_SHUTDOWN_DRAIN = 'shutdown.drain'
 NARRATE_STATE_FLUSH = 'state.flush'
 NARRATE_RESUME_PLAN = 'resume.plan'
+NARRATE_JOB_CLAIM = 'job.claim'
+NARRATE_CLAIM_WATCH = 'claim.watch'
 
 DRAIN_TIMEOUT = 'drain.timeout'
 RECOVER_STALE = 'recover.stale'
