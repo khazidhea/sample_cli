@@ -15,6 +15,7 @@ ATTEMPT_FAILED = 'attempt.failed'
 # Narration (stderr, may evolve)
 NARRATE_BATCH_ACCEPTED = 'batch.accepted'
 NARRATE_JOB_ACCEPTED = 'job.accepted'
+NARRATE_JOB_SKIPPED = 'job.skipped'
 NARRATE_JOB_STATE = 'job.state'
 NARRATE_HTTP_REQUEST = 'http.request'
 NARRATE_HTTP_RESPONSE = 'http.response'

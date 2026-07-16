@@ -8,6 +8,7 @@ from automation_cli.cli.options import SubmitOpts
 from automation_cli.core.canonical import canonical_bytes
 from automation_cli.core.endpoint import normalize
 from automation_cli.core.hashing import payload_hash
+from automation_cli.engine import dedup
 from automation_cli.engine.runtime import (
     ContainerLease,
     RunContext,
@@ -40,7 +41,10 @@ async def _run_to_completion(
 ) -> dict[str, int]:
     summary = {'succeeded': 0, 'skipped': 0, 'failed': 0}
     await _start_run(context, opts, argv)
-    jobs = await _register_all(context, opts.jobs)
+    plan = await dedup.decide(context.sessions, opts.jobs)
+    _narrate_skips(context, plan)
+    summary['skipped'] = len(plan.skips)
+    jobs = await _register_all(context, tuple(plan.to_submit))
     outcomes = await _submit_all(context, jobs, opts.concurrency)
     for outcome in outcomes:
         summary[outcome] += 1
@@ -73,10 +77,23 @@ async def _start_run(context: RunContext, opts: SubmitOpts, argv: str):
     ))
 
 
+def _narrate_skips(context: RunContext, plan: dedup.DedupPlan) -> None:
+    for skip in plan.skips:
+        context.stream.emit(
+            vocab.NARRATE_JOB_SKIPPED,
+            job=skip.name,
+            reason='duplicate',
+            hash=skip.hash,
+            instance_id=skip.instance_id,
+        )
+
+
 async def _register_all(
     context: RunContext,
     payloads: tuple[dict, ...],
 ) -> list[Job]:
+    if not payloads:
+        return []
     jobs = [_build_job(context, payload) for payload in payloads]
     await jobs_repo.register_batch(context.sessions, jobs, context.run_id)
     context.stream.emit(
