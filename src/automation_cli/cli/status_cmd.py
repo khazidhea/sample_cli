@@ -4,8 +4,8 @@ from typing import Annotated
 import typer
 
 from automation_cli.cli import units
-from automation_cli.cli.options import GlobalOpts, StatusOpts
-from automation_cli.cli.submit_cmd import DEFAULT_STATE_FILE, EndpointFlag, OutputFlag, StateFileFlag
+from automation_cli.cli.options import DEFAULT_STATE_FILE, GlobalOpts, StatusOpts
+from automation_cli.cli.submit_cmd import EndpointFlag, OutputFlag, StateFileFlag
 from automation_cli.engine.run_status import run_status
 
 _JOB_HELP = 'Select by name, payload hash, key, or op id.'

@@ -10,7 +10,7 @@ from automation_cli.cli.options import GlobalOpts
 from automation_cli.core import ulid
 from automation_cli.core.aimd import AimdLimiter
 from automation_cli.core.clock import Clock, SystemClock, rfc3339
-from automation_cli.obs.stream import EventStream
+from automation_cli.obs.stream import EventStream, open_sink
 from automation_cli.state import tx
 from automation_cli.state.engine import Sessions, open_rw, sessions_for
 
@@ -54,10 +54,11 @@ class RunContext:
 
 @asynccontextmanager
 async def open_context(opts: GlobalOpts, rate: float) -> AsyncIterator[RunContext]:
-    """Own the run's resources: the state engine and the HTTP session."""
+    """Own the run's resources: the log sink, the state engine and the HTTP session."""
     clock = SystemClock()
     rng = random.Random()
     run_id = _mint_run_id(rng, clock)
+    sink = open_sink(opts.log_file)
     engine = open_rw(opts.state_file)
     try:
         async with niquests.AsyncSession() as http:
@@ -66,7 +67,7 @@ async def open_context(opts: GlobalOpts, rate: float) -> AsyncIterator[RunContex
                 sessions=sessions_for(engine),
                 clock=clock,
                 rng=rng,
-                stream=EventStream(clock=clock, run_id=run_id),
+                stream=EventStream(clock=clock, sink=sink, run_id=run_id),
                 http=http,
                 endpoint=opts.endpoint,
                 run_id=run_id,
@@ -74,6 +75,8 @@ async def open_context(opts: GlobalOpts, rate: float) -> AsyncIterator[RunContex
             )
     finally:
         await engine.dispose()
+        if opts.log_file is not None:
+            sink.close()
 
 
 def _mint_run_id(rng: random.Random, clock: Clock) -> str:

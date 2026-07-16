@@ -7,16 +7,17 @@ from typing import Annotated
 import typer
 
 from automation_cli.cli import units, validate
-from automation_cli.cli.options import GlobalOpts, SubmitOpts, TuningOpts
+from automation_cli.cli.options import DEFAULT_STATE_FILE, GlobalOpts, SubmitOpts, TuningOpts
 from automation_cli.core import exit_codes
 from automation_cli.engine.run_submit import run_submit
 from automation_cli.render.summary_out import emit_summary
 
-DEFAULT_STATE_FILE = Path('./state.db')
-
 EndpointFlag = Annotated[str, typer.Option('--endpoint', envvar='AUTOMATION_ENDPOINT', help='Service URL.')]
 StateFileFlag = Annotated[Path, typer.Option('--state-file', help='SQLite state file, created on first run.')]
 OutputFlag = Annotated[str, typer.Option('--output', help='Format of the result on stdout: text | json.')]
+LogFileFlag = Annotated[
+    Path | None, typer.Option('--log-file', help='Append the JSON event stream here instead of stderr.')
+]
 InputFlag = Annotated[
     Path | None, typer.Option('--input', help='JSONL file of jobs; mutually exclusive with inline flags.')
 ]
@@ -43,6 +44,7 @@ def submit(
     endpoint: EndpointFlag = 'http://localhost:8080',
     state_file: StateFileFlag = DEFAULT_STATE_FILE,
     output: OutputFlag = 'text',
+    log_file: LogFileFlag = None,
     input_file: InputFlag = None,
     force: ForceFlag = False,
     concurrency: ConcurrencyFlag = 4,
@@ -63,7 +65,7 @@ def submit(
     validate.ensure_valid_usage(input_file is not None, inline_flags, force)
     jobs = _collect_jobs(input_file, inline_flags)
     opts = SubmitOpts(
-        common=GlobalOpts(endpoint=endpoint, state_file=state_file, output=output),
+        common=GlobalOpts(endpoint=endpoint, state_file=state_file, output=output, log_file=log_file),
         jobs=jobs,
         force=force,
         tuning=parse_tuning(

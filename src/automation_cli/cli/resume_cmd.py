@@ -5,15 +5,15 @@ import json
 import typer
 
 from automation_cli.cli import validate
-from automation_cli.cli.options import GlobalOpts, ResumeOpts
+from automation_cli.cli.options import DEFAULT_STATE_FILE, GlobalOpts, ResumeOpts
 from automation_cli.cli.status_cmd import JobArg
 from automation_cli.cli.submit_cmd import (
-    DEFAULT_STATE_FILE,
     BackoffBaseFlag,
     ConcurrencyFlag,
     DrainGraceFlag,
     EndpointFlag,
     InputFlag,
+    LogFileFlag,
     MaxAttemptsFlag,
     OutputFlag,
     RateFlag,
@@ -34,6 +34,7 @@ def resume(
     endpoint: EndpointFlag = 'http://localhost:8080',
     state_file: StateFileFlag = DEFAULT_STATE_FILE,
     output: OutputFlag = 'text',
+    log_file: LogFileFlag = None,
     input_file: InputFlag = None,
     concurrency: ConcurrencyFlag = 4,
     max_attempts: MaxAttemptsFlag = 5,
@@ -49,7 +50,7 @@ def resume(
     if input_file is not None:
         scope_hashes = {payload_hash(payload) for payload in validate.load_batch(input_file)}
     opts = ResumeOpts(
-        common=GlobalOpts(endpoint=endpoint, state_file=state_file, output=output),
+        common=GlobalOpts(endpoint=endpoint, state_file=state_file, output=output, log_file=log_file),
         selector=job,
         scope_hashes=scope_hashes,
         tuning=parse_tuning(

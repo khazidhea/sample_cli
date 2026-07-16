@@ -1,12 +1,15 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+DEFAULT_STATE_FILE = Path('./state.db')
+
 
 @dataclass(frozen=True)
 class GlobalOpts:
     endpoint: str
     state_file: Path
     output: str
+    log_file: Path | None = None
 
 
 @dataclass(frozen=True)
