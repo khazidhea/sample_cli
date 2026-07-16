@@ -1,0 +1,19 @@
+"""The two event vocabularies, kept side by side on purpose.
+
+The ``events`` journal records canonical transitions and is the
+stable surface integration tests assert against. The stderr stream
+narrates the run for humans and may evolve between versions. Where
+both state the same durable fact, the name is deliberately identical.
+"""
+
+# Journal (canonical, stable)
+JOB_REGISTERED = 'job.registered'
+ATTEMPT_STARTED = 'attempt.started'
+ATTEMPT_OK = 'attempt.ok'
+ATTEMPT_FAILED = 'attempt.failed'
+
+# Narration (stderr, may evolve)
+NARRATE_JOB_ACCEPTED = 'job.accepted'
+NARRATE_JOB_STATE = 'job.state'
+NARRATE_HTTP_REQUEST = 'http.request'
+NARRATE_HTTP_RESPONSE = 'http.response'

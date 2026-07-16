@@ -1,4 +1,6 @@
 import asyncio
+import dataclasses
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -44,6 +46,10 @@ def submit(
         ),
         inline=inline,
     )
-    summary = asyncio.run(run_submit(opts))
+    argv = json.dumps(
+        {'command': 'submit', 'flags': dataclasses.asdict(opts)},
+        default=str,
+    )
+    summary = asyncio.run(run_submit(opts, argv))
     emit_summary(summary, output)
     raise typer.Exit(0)
