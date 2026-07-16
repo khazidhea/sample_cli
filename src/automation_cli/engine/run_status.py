@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 
 import typer
 
@@ -29,6 +30,8 @@ async def run_status(opts: StatusOpts) -> int:
 
 
 async def _report(sessions, opts: StatusOpts) -> int:
+    if opts.attention:
+        return await _report_attention(sessions, opts)
     rows = await queries.find_operations(sessions, opts.selector or '')
     if not rows:
         typer.echo(f'error: unknown job {opts.selector}', err=True)
@@ -44,6 +47,22 @@ async def _report(sessions, opts: StatusOpts) -> int:
         return await _verify_all(opts, rows)
     status_view.print_rows(rows, opts.common.output)
     return 0
+
+
+async def _report_attention(sessions, opts: StatusOpts) -> int:
+    rows = await queries.attention_rows(
+        sessions,
+        _utc_now(),
+        opts.stale_after,
+    )
+    status_view.print_attention(rows, opts.common.output)
+    if opts.fail_if_any and rows:
+        return _ALARM_EXIT
+    return 0
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 async def _verify_all(opts: StatusOpts, rows: list[Job]) -> int:

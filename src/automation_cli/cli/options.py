@@ -15,6 +15,9 @@ class StatusOpts:
     selector: str | None = None
     history: bool = False
     verify: bool = False
+    attention: bool = False
+    fail_if_any: bool = False
+    stale_after: float = 60.0
 
 
 @dataclass(frozen=True)

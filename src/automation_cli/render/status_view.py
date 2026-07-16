@@ -27,6 +27,38 @@ def print_rows(rows: list[Job], output: str) -> None:
         typer.echo(_text_line(job))
 
 
+_NEXT_MOVES = (
+    ('invalid_input', 'fix payload, re-submit'),
+    ('retry_budget_exhausted', 'check service, re-submit'),
+    ('reconcile_unavailable', 'resume when the service recovers'),
+)
+
+
+def print_attention(rows: list[Job], output: str) -> None:
+    """Triage output doubles as the runbook: state, reason, move."""
+    if output == 'json':
+        typer.echo(json.dumps([
+            {**row_as_dict(job), 'reason': job.reason}
+            for job in rows
+        ]))
+        return
+    typer.echo(f'NEEDS ATTENTION ({len(rows)} jobs)')
+    for job in rows:
+        reason = job.reason or job.status
+        move = _next_move(job)
+        typer.echo(
+            f'{job.name}  {job.status}  {reason}'
+            f'  att {job.attempts}  → {move}',
+        )
+
+
+def _next_move(job: Job) -> str:
+    for mark, move in _NEXT_MOVES:
+        if mark in (job.reason or ''):
+            return move
+    return 'resume'
+
+
 def print_history(events: list[Event]) -> None:
     for event in events:
         arrow = _arrow(event.from_status, event.to_status)
