@@ -50,6 +50,15 @@ def test_lookup_of_unknown_key_is_404():
     assert missing.status_code == 404
 
 
+def test_same_key_with_different_payload_is_terminal_conflict():
+    client = TestClient(create_app(seed=42))
+
+    post_instance(client)
+    conflict = post_instance(client, type='t3.small')
+
+    assert conflict.status_code == 409
+
+
 def test_replay_does_not_consume_the_names_next_ordinal():
     client = TestClient(create_app(seed=42))
 

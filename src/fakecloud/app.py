@@ -37,6 +37,11 @@ def create_app(seed: int) -> FastAPI:
     ) -> dict[str, str | bool]:
         record = store.lookup_key(idempotency_key)
         if record is not None:
+            if record.fingerprint != request.fingerprint():
+                raise HTTPException(
+                    status_code=409,
+                    detail='idempotency key reused with a different payload',
+                )
             response.status_code = 200
             return {**_instance_body(record.instance), 'replayed': True}
         instance = store.create(
