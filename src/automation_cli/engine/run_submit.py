@@ -24,24 +24,33 @@ _CREATED = 201
 
 async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
     """Submit the run's jobs; return the summary counters."""
-    summary = {'succeeded': 0, 'skipped': 0, 'failed': 0}
     await guard.ensure_endpoint_matches(
         opts.common.state_file,
         opts.common.endpoint,
     )
     async with ContainerLease(opts.common) as container:
         context = await make_context(container, opts.common.endpoint)
-        await _start_run(context, opts, argv)
-        outcomes = await _submit_all(context, opts.jobs)
-        for outcome in outcomes:
-            summary[outcome] += 1
-        exit_code = 0 if summary['failed'] == 0 else 1
-        await runs_repo.finalize(
-            context.sessions,
-            context.run_id,
-            context.now(),
-            exit_code,
-        )
+        return await _run_to_completion(context, opts, argv)
+
+
+async def _run_to_completion(
+    context: RunContext,
+    opts: SubmitOpts,
+    argv: str,
+) -> dict[str, int]:
+    summary = {'succeeded': 0, 'skipped': 0, 'failed': 0}
+    await _start_run(context, opts, argv)
+    jobs = await _register_all(context, opts.jobs)
+    outcomes = await _submit_all(context, jobs, opts.concurrency)
+    for outcome in outcomes:
+        summary[outcome] += 1
+    exit_code = 0 if summary['failed'] == 0 else 1
+    await runs_repo.finalize(
+        context.sessions,
+        context.run_id,
+        context.now(),
+        exit_code,
+    )
     return summary
 
 
@@ -64,36 +73,70 @@ async def _start_run(context: RunContext, opts: SubmitOpts, argv: str):
     ))
 
 
+async def _register_all(
+    context: RunContext,
+    payloads: tuple[dict, ...],
+) -> list[Job]:
+    jobs = [_build_job(context, payload) for payload in payloads]
+    await jobs_repo.register_batch(context.sessions, jobs, context.run_id)
+    context.stream.emit(
+        vocab.NARRATE_BATCH_ACCEPTED,
+        jobs=len(jobs),
+        status='pending',
+    )
+    for job in jobs:
+        context.stream.emit(
+            vocab.NARRATE_JOB_ACCEPTED,
+            job=job.name,
+            op_id=job.op_id,
+            key=job.key,
+            hash=job.hash,
+            status='pending',
+        )
+    return jobs
+
+
 async def _submit_all(
     context: RunContext,
-    jobs: tuple[dict, ...],
+    jobs: list[Job],
+    concurrency: int,
 ) -> list[str]:
+    slots = asyncio.Semaphore(concurrency)
     async with asyncio.TaskGroup() as group:
         tasks = [
-            group.create_task(_submit_one(context, payload))
-            for payload in jobs
+            group.create_task(_submit_one(context, job, slots))
+            for job in jobs
         ]
     return [task.result() for task in tasks]
 
 
-async def _submit_one(context: RunContext, payload: dict) -> str:
-    job = await _register(context, payload)
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_STARTED,
-        from_status='pending',
-        to_status='in_flight',
-        ts=context.now(),
-        count_attempt=True,
-    ))
-    context.stream.emit_state(job.name, job.op_id, 'pending', 'in_flight')
-    response = await _post(context, job, payload)
-    return await _record_reply(context, job, response)
+async def _submit_one(
+    context: RunContext,
+    job: Job,
+    slots: asyncio.Semaphore,
+) -> str:
+    async with slots:
+        await tx.apply(context.sessions, tx.Change(
+            run_id=context.run_id,
+            op_id=job.op_id,
+            event=vocab.ATTEMPT_STARTED,
+            from_status='pending',
+            to_status='in_flight',
+            ts=context.now(),
+            count_attempt=True,
+        ))
+        context.stream.emit_state(
+            job.name,
+            job.op_id,
+            'pending',
+            'in_flight',
+        )
+        response = await _post(context, job, json.loads(job.payload))
+        return await _record_reply(context, job, response)
 
 
-async def _register(context: RunContext, payload: dict) -> Job:
-    job = Job(
+def _build_job(context: RunContext, payload: dict) -> Job:
+    return Job(
         op_id=context.mint_id('op'),
         hash=payload_hash(payload),
         name=payload['name'],
@@ -102,16 +145,6 @@ async def _register(context: RunContext, payload: dict) -> Job:
         status='pending',
         updated_at=context.now(),
     )
-    await jobs_repo.register(context.sessions, job, context.run_id)
-    context.stream.emit(
-        vocab.NARRATE_JOB_ACCEPTED,
-        job=job.name,
-        op_id=job.op_id,
-        key=job.key,
-        hash=job.hash,
-        status='pending',
-    )
-    return job
 
 
 async def _post(context: RunContext, job: Job, payload: dict):

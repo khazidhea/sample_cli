@@ -32,6 +32,10 @@ ForceFlag = Annotated[bool, typer.Option(
     '--force',
     help='Resubmit an already-succeeded payload as a new operation.',
 )]
+ConcurrencyFlag = Annotated[int, typer.Option(
+    '--concurrency',
+    help='Max in-flight requests.',
+)]
 
 
 def submit(
@@ -40,6 +44,7 @@ def submit(
     output: OutputFlag = 'text',
     input_file: InputFlag = None,
     force: ForceFlag = False,
+    concurrency: ConcurrencyFlag = 4,
     name: Annotated[str | None, typer.Option('--name')] = None,
     type_: Annotated[str | None, typer.Option('--type')] = None,
     region: Annotated[str | None, typer.Option('--region')] = None,
@@ -57,6 +62,7 @@ def submit(
         ),
         jobs=jobs,
         force=force,
+        concurrency=concurrency,
     )
     argv = json.dumps(
         {'command': 'submit', 'flags': dataclasses.asdict(opts)},

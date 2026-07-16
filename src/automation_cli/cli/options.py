@@ -14,3 +14,4 @@ class SubmitOpts:
     common: GlobalOpts
     jobs: tuple[dict, ...]
     force: bool = False
+    concurrency: int = 4
