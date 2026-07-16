@@ -1,22 +1,19 @@
+import asyncio
 import json
 import os
-import random
-from dataclasses import dataclass
 
 import niquests
-from dishka import AsyncContainer
-from sqlalchemy.ext.asyncio import AsyncEngine
 
 from automation_cli.cli.options import SubmitOpts
-from automation_cli.core import ulid
 from automation_cli.core.canonical import canonical_bytes
-from automation_cli.core.clock import Clock, rfc3339
 from automation_cli.core.hashing import payload_hash
-from automation_cli.engine.runtime import build_container
+from automation_cli.engine.runtime import (
+    ContainerLease,
+    RunContext,
+    make_context,
+)
 from automation_cli.obs import vocab
-from automation_cli.obs.stream import EventStream
 from automation_cli.state import schema, tx
-from automation_cli.state.engine import Sessions
 from automation_cli.state.models import Job, Run
 from automation_cli.state.repo import jobs as jobs_repo
 from automation_cli.state.repo import runs as runs_repo
@@ -24,52 +21,15 @@ from automation_cli.state.repo import runs as runs_repo
 _CREATED = 201
 
 
-@dataclass
-class RunContext:
-    """Wiring one write-run needs everywhere: db, ids, clock, voice."""
-
-    engine: AsyncEngine
-    sessions: Sessions
-    clock: Clock
-    rng: random.Random
-    stream: EventStream
-    endpoint: str
-    run_id: str = ''
-
-    def now(self) -> str:
-        return rfc3339(self.clock.now())
-
-    def mint(self) -> str:
-        return ulid.mint(self.rng)
-
-    def mint_id(self, prefix: str) -> str:
-        tail = self.mint().lower()
-        return f'{prefix}_{tail}'
-
-
-class ContainerLease:
-    """Async context manager owning the DI container's lifecycle."""
-
-    def __init__(self, container: AsyncContainer) -> None:
-        self.container = container
-
-    async def __aenter__(self) -> AsyncContainer:
-        return self.container
-
-    async def __aexit__(self, *exc_info) -> None:
-        await self.container.close()
-
-
 async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
     """Submit the run's jobs; return the summary counters."""
     summary = {'succeeded': 0, 'skipped': 0, 'failed': 0}
-    if opts.inline is None:
-        return summary
-    async with ContainerLease(build_container(opts.common)) as container:
-        context = await _make_context(container, opts)
+    async with ContainerLease(opts.common) as container:
+        context = await make_context(container, opts.common.endpoint)
         await _start_run(context, opts, argv)
-        outcome = await _submit_one(context, opts.inline.payload())
-        summary[outcome] += 1
+        outcomes = await _submit_all(context, opts.jobs)
+        for outcome in outcomes:
+            summary[outcome] += 1
         exit_code = 0 if summary['failed'] == 0 else 1
         await runs_repo.finalize(
             context.sessions,
@@ -78,20 +38,6 @@ async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
             exit_code,
         )
     return summary
-
-
-async def _make_context(
-    container: AsyncContainer,
-    opts: SubmitOpts,
-) -> RunContext:
-    return RunContext(
-        engine=await container.get(AsyncEngine),
-        sessions=await container.get(Sessions),
-        clock=await container.get(Clock),
-        rng=await container.get(random.Random),
-        stream=await container.get(EventStream),
-        endpoint=opts.common.endpoint,
-    )
 
 
 async def _start_run(context: RunContext, opts: SubmitOpts, argv: str):
@@ -111,6 +57,18 @@ async def _start_run(context: RunContext, opts: SubmitOpts, argv: str):
         pid=os.getpid(),
         heartbeat_at=now,
     ))
+
+
+async def _submit_all(
+    context: RunContext,
+    jobs: tuple[dict, ...],
+) -> list[str]:
+    async with asyncio.TaskGroup() as group:
+        tasks = [
+            group.create_task(_submit_one(context, payload))
+            for payload in jobs
+        ]
+    return [task.result() for task in tasks]
 
 
 async def _submit_one(context: RunContext, payload: dict) -> str:

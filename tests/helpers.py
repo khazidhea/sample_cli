@@ -12,10 +12,15 @@ _runner = CliRunner()
 class CliResult:
     exit_code: int
     stdout: str
+    stderr: str
     stderr_events: list[dict]
 
     def summary(self) -> dict:
         return json.loads(self.stdout)
+
+    @property
+    def stdout_and_stderr(self) -> str:
+        return self.stdout + self.stderr
 
 
 def run_cli(args: list[str], env: dict[str, str] | None = None) -> CliResult:
@@ -23,6 +28,7 @@ def run_cli(args: list[str], env: dict[str, str] | None = None) -> CliResult:
     return CliResult(
         exit_code=outcome.exit_code,
         stdout=outcome.stdout,
+        stderr=outcome.stderr,
         stderr_events=_parse_events(outcome.stderr),
     )
 

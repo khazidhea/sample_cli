@@ -10,22 +10,7 @@ class GlobalOpts:
 
 
 @dataclass(frozen=True)
-class InlineJob:
-    name: str
-    type: str
-    region: str
-    image: str
-
-    def payload(self) -> dict[str, str]:
-        return {
-            'name': self.name,
-            'type': self.type,
-            'region': self.region,
-            'image': self.image,
-        }
-
-
-@dataclass(frozen=True)
 class SubmitOpts:
     common: GlobalOpts
-    inline: InlineJob | None
+    jobs: tuple[dict, ...]
+    force: bool = False

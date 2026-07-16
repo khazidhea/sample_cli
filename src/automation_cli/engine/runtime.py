@@ -1,6 +1,7 @@
 import os
 import random
 from collections.abc import AsyncIterable
+from dataclasses import dataclass
 
 from dishka import (
     AsyncContainer,
@@ -13,7 +14,8 @@ from dishka import (
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from automation_cli.cli.options import GlobalOpts
-from automation_cli.core.clock import Clock, SystemClock
+from automation_cli.core import ulid
+from automation_cli.core.clock import Clock, SystemClock, rfc3339
 from automation_cli.obs.stream import EventStream
 from automation_cli.state.engine import Sessions, open_rw, sessions_for
 
@@ -60,4 +62,54 @@ def build_container(opts: GlobalOpts) -> AsyncContainer:
         RuntimeProvider(),
         StateProvider(),
         context={GlobalOpts: opts},
+    )
+
+
+@dataclass
+class RunContext:
+    """Wiring one write-run needs everywhere: db, ids, clock, voice."""
+
+    engine: AsyncEngine
+    sessions: Sessions
+    clock: Clock
+    rng: random.Random
+    stream: EventStream
+    endpoint: str
+    run_id: str = ''
+
+    def now(self) -> str:
+        return rfc3339(self.clock.now())
+
+    def mint(self) -> str:
+        return ulid.mint(self.rng)
+
+    def mint_id(self, prefix: str) -> str:
+        tail = self.mint().lower()
+        return f'{prefix}_{tail}'
+
+
+class ContainerLease:
+    """Async context manager owning the DI container's lifecycle."""
+
+    def __init__(self, opts: GlobalOpts) -> None:
+        self.container = build_container(opts)
+
+    async def __aenter__(self) -> AsyncContainer:
+        return self.container
+
+    async def __aexit__(self, *exc_info) -> None:
+        await self.container.close()
+
+
+async def make_context(
+    container: AsyncContainer,
+    endpoint: str,
+) -> RunContext:
+    return RunContext(
+        engine=await container.get(AsyncEngine),
+        sessions=await container.get(Sessions),
+        clock=await container.get(Clock),
+        rng=await container.get(random.Random),
+        stream=await container.get(EventStream),
+        endpoint=endpoint,
     )
