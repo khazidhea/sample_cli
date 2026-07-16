@@ -180,7 +180,12 @@ The moves that make the hard scenarios work:
 
 ## Development
 
-TDD with pytest; the quality gate is:
+Built test-first. The scenario playbook is the spec: each of the
+eighteen scenarios became a failing integration test in
+`tests/scenarios/` before the code that passes it existed, and
+the unit tests around the tricky cores (journal fold, canonical
+hashing, backoff, exit-code precedence) were written the same
+way. The quality gate, all green before a commit:
 
 ```bash
 uv run ruff check src tests
@@ -188,6 +193,50 @@ uv run flake8 src tests     # wemake-python-styleguide
 uv run ty check src
 uv run pytest
 ```
+
+What each stage catches:
+
+- **ruff** — the fast pass: real defects (undefined names, unused
+  imports), bugbear footguns (mutable default arguments,
+  late-binding closures), import order, comprehension misuse,
+  `async` mistakes, and pre-3.13 idioms.
+- **flake8 + wemake-python-styleguide** — the strictest linter in
+  the Python world. Beyond naming and anti-pattern checks (no
+  magic numbers, no vague names like `data` or `val`), its value
+  here is hard budgets, tuned in [setup.cfg](setup.cfg):
+  - **Length** — lines ≤ 120 chars; `try` bodies ≤ 5 lines, so
+    it's obvious which line the `except` is actually guarding;
+    names ≤ 60 chars.
+  - **Complexity** — cyclomatic complexity ≤ 6 per function (at
+    most six independent paths through it); cognitive score
+    ≤ 11, which unlike cyclomatic charges extra for *nesting* —
+    a flat chain of guard clauses stays cheap, an `if` inside a
+    loop inside an `if` does not.
+  - **Size** — per function, ≤ 9 local variables and ≤ 5 repeats
+    of the same expression (past that, extract a variable); ≤ 4
+    methods per class; ≤ 20 top-level members and ≤ 13 imports
+    per module, so a module stays one idea.
+
+  When a limit trips, the fix is decomposition — split the
+  function, extract a module — not a `# noqa`. The exceptions
+  that survived review are pinned per file in
+  `per-file-ignores`, never disabled globally.
+- **ty** — static type checking over `src`.
+- **pytest** — the 166-test suite: unit tests plus one
+  integration test per playbook scenario.
+
+Coverage via pytest-cov:
+
+```bash
+uv run pytest --cov=src/automation_cli --cov=src/fakecloud
+```
+
+92% line coverage as of this commit. Read the misses knowing how
+the suite runs: the `subprocess` scenarios (Ctrl-C, `kill -9`,
+double launch) exercise `engine/pool.py`, `engine/watch.py`,
+`engine/drain.py`, and `fakecloud/cli.py` in real child
+processes that coverage does not trace, so those files read
+lower than they are actually tested.
 
 Layout: `src/automation_cli/` (the deliverable),
 `src/fakecloud/` (the misbehaving service), `tests/unit/`,
