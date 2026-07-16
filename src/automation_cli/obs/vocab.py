@@ -35,3 +35,10 @@ NARRATE_RATELIMIT_ADAPT = 'ratelimit.adapt'
 NARRATE_RETRY_MATCHED = RETRY_MATCHED
 NARRATE_RECONCILE_ERROR = 'reconcile.error'
 NARRATE_JOB_PARKED = 'job.parked'
+NARRATE_SHUTDOWN_SIGNAL = 'shutdown.signal'
+NARRATE_SHUTDOWN_DRAIN = 'shutdown.drain'
+NARRATE_STATE_FLUSH = 'state.flush'
+NARRATE_RESUME_PLAN = 'resume.plan'
+
+DRAIN_TIMEOUT = 'drain.timeout'
+RECOVER_STALE = 'recover.stale'

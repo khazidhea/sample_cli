@@ -1,4 +1,4 @@
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from automation_cli.obs import vocab
@@ -32,6 +32,17 @@ async def register_batch(
                 from_status=None,
                 to_status=job.status,
             ))
+
+
+async def statuses_of(
+    sessions: Sessions,
+    op_ids: list[str],
+) -> dict[str, str]:
+    async with sessions() as session:
+        rows = await session.execute(
+            select(Job.op_id, Job.status).where(Job.op_id.in_(op_ids)),
+        )
+        return dict(rows.tuples().all())
 
 
 async def _apply_supersedes(

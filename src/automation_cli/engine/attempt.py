@@ -153,6 +153,10 @@ async def _attempt_once(
         to_status='in_flight',
         ts=context.now(),
         count_attempt=True,
+        fields={
+            'claimed_by_run': context.run_id,
+            'claim_epoch': Job.claim_epoch + 1,
+        },
     ))
     context.stream.emit_state(job.name, job.op_id, 'pending', 'in_flight')
     context.stream.emit(

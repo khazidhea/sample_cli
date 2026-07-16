@@ -18,6 +18,21 @@ class StatusOpts:
 
 
 @dataclass(frozen=True)
+class ResumeOpts:
+    common: GlobalOpts
+    selector: str | None = None
+    scope_hashes: set[str] | None = None
+    concurrency: int = 4
+    max_attempts: int = 5
+    backoff_base: float = 0.5
+    timeout: float = 10.0
+    rate: float = 10.0
+    reconcile_attempts: int = 3
+    drain_grace: float = 5.0
+    stale_after: float = 60.0
+
+
+@dataclass(frozen=True)
 class SubmitOpts:
     common: GlobalOpts
     jobs: tuple[dict, ...]
@@ -28,3 +43,5 @@ class SubmitOpts:
     timeout: float = 10.0
     rate: float = 10.0
     reconcile_attempts: int = 3
+    drain_grace: float = 5.0
+    stale_after: float = 60.0

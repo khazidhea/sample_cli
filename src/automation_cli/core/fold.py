@@ -14,6 +14,7 @@ _STATUS_AFTER = MappingProxyType({
     'attempt.timeout': 'ambiguous',
     'attempt.lost': 'ambiguous',
     'drain.timeout': 'ambiguous',
+    'recover.stale': 'ambiguous',
 })
 
 

@@ -57,6 +57,14 @@ ReconcileAttemptsFlag = Annotated[int, typer.Option(
     '--reconcile-attempts',
     help='GET-by-key budget per ambiguous row; spent means parked.',
 )]
+DrainGraceFlag = Annotated[str, typer.Option(
+    '--drain-grace',
+    help='On SIGINT/SIGTERM, how long in-flight requests may finish.',
+)]
+StaleAfterFlag = Annotated[str, typer.Option(
+    '--stale-after',
+    help='Heartbeat age past which a run may be declared dead.',
+)]
 
 
 def submit(
@@ -71,6 +79,8 @@ def submit(
     timeout: TimeoutFlag = '10s',
     rate: RateFlag = '10/s',
     reconcile_attempts: ReconcileAttemptsFlag = 3,
+    drain_grace: DrainGraceFlag = '5s',
+    stale_after: StaleAfterFlag = '60s',
     name: Annotated[str | None, typer.Option('--name')] = None,
     type_: Annotated[str | None, typer.Option('--type')] = None,
     region: Annotated[str | None, typer.Option('--region')] = None,
@@ -94,6 +104,8 @@ def submit(
         timeout=units.parse_duration(timeout),
         rate=units.parse_rate(rate),
         reconcile_attempts=reconcile_attempts,
+        drain_grace=units.parse_duration(drain_grace),
+        stale_after=units.parse_duration(stale_after),
     )
     argv = json.dumps(
         {'command': 'submit', 'flags': dataclasses.asdict(opts)},

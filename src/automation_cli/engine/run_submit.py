@@ -1,23 +1,25 @@
 import asyncio
-import os
 
 from automation_cli.cli.options import SubmitOpts
+from automation_cli.core import exit_codes
 from automation_cli.core.aimd import AimdLimiter
 from automation_cli.core.canonical import canonical_bytes
-from automation_cli.core.endpoint import normalize
 from automation_cli.core.hashing import payload_hash
-from automation_cli.engine import dedup
-from automation_cli.engine.attempt import AttemptPolicy, submit_job
+from automation_cli.engine import dedup, lifecycle
+from automation_cli.engine.attempt import AttemptPolicy
+from automation_cli.engine.drain import DrainController
+from automation_cli.engine.pool import submit_pool
 from automation_cli.engine.runtime import (
     ContainerLease,
     RunContext,
     make_context,
 )
 from automation_cli.obs import vocab
-from automation_cli.state import guard, schema, tx
-from automation_cli.state.models import Job, Run
+from automation_cli.state import guard, tx
+from automation_cli.state.models import Job
 from automation_cli.state.repo import jobs as jobs_repo
-from automation_cli.state.repo import runs as runs_repo
+
+_BASE_COUNTS = ('succeeded', 'skipped', 'failed', 'unresolved')
 
 
 async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
@@ -37,42 +39,41 @@ async def _run_to_completion(
     opts: SubmitOpts,
     argv: str,
 ) -> dict[str, int]:
-    summary = {'succeeded': 0, 'skipped': 0, 'failed': 0, 'unresolved': 0}
-    await _start_run(context, opts, argv)
+    await lifecycle.start_run(context, argv)
+    controller = DrainController(context.stream, opts.drain_grace)
+    controller.install()
     plan = await dedup.decide(context.sessions, opts.jobs, opts.force)
     _narrate_skips(context, plan)
-    summary['skipped'] = len(plan.skips)
     jobs = await _collect_jobs(context, plan)
-    outcomes = await _submit_all(context, jobs, opts)
-    for outcome in outcomes:
-        summary[outcome] += 1
-    exit_code = 0 if summary['failed'] == 0 else 1
-    await runs_repo.finalize(
-        context.sessions,
-        context.run_id,
-        context.now(),
-        exit_code,
+    counts = await submit_pool(
+        context,
+        jobs,
+        _policy_from(opts),
+        opts.concurrency,
+        controller,
     )
+    controller.uninstall()
+    summary = _summarize(counts, skipped=len(plan.skips))
+    await lifecycle.finish_run(context, exit_codes.resolve(summary))
     return summary
 
 
-async def _start_run(context: RunContext, opts: SubmitOpts, argv: str):
-    now = context.now()
-    await schema.ensure(
-        context.engine,
-        context.sessions,
-        normalize(opts.common.endpoint),
-        now,
+def _policy_from(opts: SubmitOpts) -> AttemptPolicy:
+    return AttemptPolicy(
+        max_attempts=opts.max_attempts,
+        backoff_base=opts.backoff_base,
+        timeout=opts.timeout,
+        reconcile_attempts=opts.reconcile_attempts,
     )
-    context.run_id = context.mint_id('r')
-    context.stream.run_id = context.run_id
-    await runs_repo.insert(context.sessions, Run(
-        run_id=context.run_id,
-        started_at=now,
-        argv=argv,
-        pid=os.getpid(),
-        heartbeat_at=now,
-    ))
+
+
+def _summarize(counts: dict[str, int], skipped: int) -> dict[str, int]:
+    summary = {label: counts.get(label, 0) for label in _BASE_COUNTS}
+    summary['skipped'] = skipped
+    for extra in ('ambiguous', 'pending', 'interrupted'):
+        if counts.get(extra):
+            summary[extra] = counts[extra]
+    return summary
 
 
 def _narrate_skips(context: RunContext, plan: dedup.DedupPlan) -> None:
@@ -84,6 +85,14 @@ def _narrate_skips(context: RunContext, plan: dedup.DedupPlan) -> None:
             hash=skip.hash,
             instance_id=skip.instance_id,
         )
+
+
+async def _collect_jobs(
+    context: RunContext,
+    plan: dedup.DedupPlan,
+) -> list[Job]:
+    registered = await _register_all(context, plan)
+    return registered + await _reopen_retries(context, plan.retries)
 
 
 async def _register_all(
@@ -114,14 +123,6 @@ async def _register_all(
             status='pending',
         )
     return jobs
-
-
-async def _collect_jobs(
-    context: RunContext,
-    plan: dedup.DedupPlan,
-) -> list[Job]:
-    registered = await _register_all(context, plan)
-    return registered + await _reopen_retries(context, plan.retries)
 
 
 async def _reopen_retries(
@@ -157,36 +158,6 @@ async def _reopen_retries(
     for reopened in failed_rows:
         reopened.status = 'pending'
     return retries
-
-
-async def _submit_all(
-    context: RunContext,
-    jobs: list[Job],
-    opts: SubmitOpts,
-) -> list[str]:
-    policy = AttemptPolicy(
-        max_attempts=opts.max_attempts,
-        backoff_base=opts.backoff_base,
-        timeout=opts.timeout,
-        reconcile_attempts=opts.reconcile_attempts,
-    )
-    slots = asyncio.Semaphore(opts.concurrency)
-    async with asyncio.TaskGroup() as group:
-        tasks = [
-            group.create_task(_submit_bounded(context, job, policy, slots))
-            for job in jobs
-        ]
-    return [task.result() for task in tasks]
-
-
-async def _submit_bounded(
-    context: RunContext,
-    job: Job,
-    policy: AttemptPolicy,
-    slots: asyncio.Semaphore,
-) -> str:
-    async with slots:
-        return await submit_job(context, job, policy)
 
 
 def _build_job(context: RunContext, payload: dict) -> Job:
