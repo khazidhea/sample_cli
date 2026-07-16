@@ -1,17 +1,23 @@
 from fastapi import FastAPI
 
 from fakecloud.faults.script import FaultScript
+from fakecloud.ratelimit import TokenBucket
 from fakecloud.routes.instances import register_routes
 from fakecloud.store import Store
 
 
-def create_app(seed: int, script: list[dict] | None = None) -> FastAPI:
+def create_app(
+    seed: int,
+    script: list[dict] | None = None,
+    rate_limit: float | None = None,
+) -> FastAPI:
     app = FastAPI(title='fakecloud')
     store = Store(seed=seed)
     app.state.store = store
     app.state.requests_seen = 0
     _install_request_counter(app)
-    register_routes(app, store, FaultScript(script))
+    bucket = TokenBucket(rate_limit) if rate_limit else None
+    register_routes(app, store, FaultScript(script), bucket)
     return app
 
 

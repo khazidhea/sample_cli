@@ -2,6 +2,7 @@ import asyncio
 import os
 
 from automation_cli.cli.options import SubmitOpts
+from automation_cli.core.aimd import AimdLimiter
 from automation_cli.core.canonical import canonical_bytes
 from automation_cli.core.endpoint import normalize
 from automation_cli.core.hashing import payload_hash
@@ -27,6 +28,7 @@ async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
     )
     async with ContainerLease(opts.common) as container:
         context = await make_context(container, opts.common.endpoint)
+        context.limiter = AimdLimiter(clock=context.clock, rate=opts.rate)
         return await _run_to_completion(context, opts, argv)
 
 

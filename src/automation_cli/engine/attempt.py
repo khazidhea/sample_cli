@@ -38,6 +38,7 @@ async def submit_job(
         outcome = await _settle(context, job, reply)
         if outcome is not None:
             return outcome
+        _notify_rate_limited(context, reply)
         exhausted = attempt == policy.max_attempts
         await _record_retryable(context, job, reply, exhausted=exhausted)
         if not exhausted:
@@ -64,12 +65,34 @@ async def _settle(
     return None
 
 
+def _notify_rate_limited(context: RunContext, reply: api.Reply) -> None:
+    is_429 = _verdict_of(reply) == classify.Verdict.RATE_LIMITED
+    if not is_429 or context.limiter is None:
+        return
+    before, after = context.limiter.on_rate_limited(reply.retry_after)
+    if reply.retry_after is not None:
+        context.stream.emit(
+            vocab.NARRATE_RATELIMIT_PAUSE,
+            scope='global',
+            for_ms=round(reply.retry_after * 1000),
+            source='retry-after',
+        )
+    context.stream.emit(
+        vocab.NARRATE_RATELIMIT_ADAPT,
+        rate_before=before,
+        rate_after=after,
+        reason='http_429',
+    )
+
+
 async def _attempt_once(
     context: RunContext,
     job: Job,
     attempt: int,
     policy: AttemptPolicy,
 ) -> api.Reply:
+    if context.limiter is not None:
+        await context.limiter.acquire()
     await tx.apply(context.sessions, tx.Change(
         run_id=context.run_id,
         op_id=job.op_id,

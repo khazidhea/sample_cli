@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from automation_cli.cli.options import GlobalOpts
 from automation_cli.core import ulid
+from automation_cli.core.aimd import AimdLimiter
 from automation_cli.core.clock import Clock, SystemClock, rfc3339
 from automation_cli.obs.stream import EventStream
 from automation_cli.state.engine import Sessions, open_rw, sessions_for
@@ -107,6 +108,7 @@ class RunContext:
     http: niquests.AsyncSession
     endpoint: str
     run_id: str = ''
+    limiter: AimdLimiter | None = None
 
     def now(self) -> str:
         return rfc3339(self.clock.now())

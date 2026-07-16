@@ -41,6 +41,21 @@ def test_scripted_fault_never_creates_anything():
     assert app.state.store.instances == {}
 
 
+def test_rate_limit_answers_429_with_retry_after():
+    client = TestClient(create_app(seed=42, rate_limit=3.0))
+
+    codes = [
+        post(client, name=f'node-{index}', key=f'key-{index}').status_code
+        for index in range(5)
+    ]
+
+    assert codes.count(201) == 3
+    assert codes.count(429) == 2
+    limited = post(client, name='node-9', key='key-9')
+    assert limited.status_code == 429
+    assert int(limited.headers['Retry-After']) >= 1
+
+
 def test_unmatched_names_are_untouched():
     client = TestClient(create_app(
         seed=42,
