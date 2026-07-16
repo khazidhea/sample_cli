@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from automation_cli.cli import validate
+from automation_cli.cli import units, validate
 from automation_cli.cli.options import GlobalOpts, SubmitOpts
 from automation_cli.core import exit_codes
 from automation_cli.engine.run_submit import run_submit
@@ -37,6 +37,22 @@ ConcurrencyFlag = Annotated[int, typer.Option(
     '--concurrency',
     help='Max in-flight requests.',
 )]
+MaxAttemptsFlag = Annotated[int, typer.Option(
+    '--max-attempts',
+    help='Retry budget per job, per run.',
+)]
+BackoffBaseFlag = Annotated[str, typer.Option(
+    '--backoff-base',
+    help='First retry delay; doubles per attempt, capped at 30s.',
+)]
+TimeoutFlag = Annotated[str, typer.Option(
+    '--timeout',
+    help='Per-request timeout.',
+)]
+RateFlag = Annotated[str, typer.Option(
+    '--rate',
+    help='Starting pace; halves on 429.',
+)]
 
 
 def submit(
@@ -46,6 +62,10 @@ def submit(
     input_file: InputFlag = None,
     force: ForceFlag = False,
     concurrency: ConcurrencyFlag = 4,
+    max_attempts: MaxAttemptsFlag = 5,
+    backoff_base: BackoffBaseFlag = '500ms',
+    timeout: TimeoutFlag = '10s',
+    rate: RateFlag = '10/s',
     name: Annotated[str | None, typer.Option('--name')] = None,
     type_: Annotated[str | None, typer.Option('--type')] = None,
     region: Annotated[str | None, typer.Option('--region')] = None,
@@ -64,6 +84,10 @@ def submit(
         jobs=jobs,
         force=force,
         concurrency=concurrency,
+        max_attempts=max_attempts,
+        backoff_base=units.parse_duration(backoff_base),
+        timeout=units.parse_duration(timeout),
+        rate=units.parse_rate(rate),
     )
     argv = json.dumps(
         {'command': 'submit', 'flags': dataclasses.asdict(opts)},

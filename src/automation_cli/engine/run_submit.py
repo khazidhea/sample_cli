@@ -1,27 +1,22 @@
 import asyncio
-import json
 import os
 
-import niquests
-
 from automation_cli.cli.options import SubmitOpts
-from automation_cli.core import classify
 from automation_cli.core.canonical import canonical_bytes
 from automation_cli.core.endpoint import normalize
 from automation_cli.core.hashing import payload_hash
 from automation_cli.engine import dedup
+from automation_cli.engine.attempt import AttemptPolicy, submit_job
 from automation_cli.engine.runtime import (
     ContainerLease,
     RunContext,
     make_context,
 )
 from automation_cli.obs import vocab
-from automation_cli.state import guard, schema, tx
+from automation_cli.state import guard, schema
 from automation_cli.state.models import Job, Run
 from automation_cli.state.repo import jobs as jobs_repo
 from automation_cli.state.repo import runs as runs_repo
-
-_CREATED = 201
 
 
 async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
@@ -40,13 +35,13 @@ async def _run_to_completion(
     opts: SubmitOpts,
     argv: str,
 ) -> dict[str, int]:
-    summary = {'succeeded': 0, 'skipped': 0, 'failed': 0}
+    summary = {'succeeded': 0, 'skipped': 0, 'failed': 0, 'unresolved': 0}
     await _start_run(context, opts, argv)
     plan = await dedup.decide(context.sessions, opts.jobs, opts.force)
     _narrate_skips(context, plan)
     summary['skipped'] = len(plan.skips)
     jobs = await _register_all(context, plan)
-    outcomes = await _submit_all(context, jobs, opts.concurrency)
+    outcomes = await _submit_all(context, jobs, opts)
     for outcome in outcomes:
         summary[outcome] += 1
     exit_code = 0 if summary['failed'] == 0 else 1
@@ -122,40 +117,30 @@ async def _register_all(
 async def _submit_all(
     context: RunContext,
     jobs: list[Job],
-    concurrency: int,
+    opts: SubmitOpts,
 ) -> list[str]:
-    slots = asyncio.Semaphore(concurrency)
+    policy = AttemptPolicy(
+        max_attempts=opts.max_attempts,
+        backoff_base=opts.backoff_base,
+        timeout=opts.timeout,
+    )
+    slots = asyncio.Semaphore(opts.concurrency)
     async with asyncio.TaskGroup() as group:
         tasks = [
-            group.create_task(_submit_one(context, job, slots))
+            group.create_task(_submit_bounded(context, job, policy, slots))
             for job in jobs
         ]
     return [task.result() for task in tasks]
 
 
-async def _submit_one(
+async def _submit_bounded(
     context: RunContext,
     job: Job,
+    policy: AttemptPolicy,
     slots: asyncio.Semaphore,
 ) -> str:
     async with slots:
-        await tx.apply(context.sessions, tx.Change(
-            run_id=context.run_id,
-            op_id=job.op_id,
-            event=vocab.ATTEMPT_STARTED,
-            from_status='pending',
-            to_status='in_flight',
-            ts=context.now(),
-            count_attempt=True,
-        ))
-        context.stream.emit_state(
-            job.name,
-            job.op_id,
-            'pending',
-            'in_flight',
-        )
-        response = await _post(context, job, json.loads(job.payload))
-        return await _record_reply(context, job, response)
+        return await submit_job(context, job, policy)
 
 
 def _build_job(context: RunContext, payload: dict) -> Job:
@@ -168,81 +153,3 @@ def _build_job(context: RunContext, payload: dict) -> Job:
         status='pending',
         updated_at=context.now(),
     )
-
-
-async def _post(context: RunContext, job: Job, payload: dict):
-    context.stream.emit(
-        vocab.NARRATE_HTTP_REQUEST,
-        job=job.name,
-        op_id=job.op_id,
-        attempt=1,
-        method='POST',
-        path='/v1/instances',
-    )
-    async with niquests.AsyncSession() as session:
-        return await session.post(
-            f'{context.endpoint}/v1/instances',
-            json=payload,
-            headers={'Idempotency-Key': job.key},
-        )
-
-
-async def _record_reply(context: RunContext, job: Job, response) -> str:
-    verdict = classify.for_status(response.status_code)
-    body = response.json()
-    succeeded = verdict == classify.Verdict.SUCCESS
-    context.stream.emit(
-        vocab.NARRATE_HTTP_RESPONSE,
-        level='info' if succeeded else 'error',
-        job=job.name,
-        op_id=job.op_id,
-        attempt=1,
-        status=response.status_code,
-        instance_id=body.get('instance_id'),
-        error=body.get('detail'),
-    )
-    if succeeded:
-        await _record_success(context, job, response.status_code, body)
-        return 'succeeded'
-    await _record_rejection(context, job, response.status_code, body)
-    return 'failed'
-
-
-async def _record_success(
-    context: RunContext,
-    job: Job,
-    status: int,
-    body: dict,
-) -> None:
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_OK,
-        from_status='in_flight',
-        to_status='succeeded',
-        ts=context.now(),
-        detail=json.dumps({'http_status': status}),
-        fields={'instance_id': body.get('instance_id')},
-        supersede_failed_of=job.name,
-    ))
-
-
-async def _record_rejection(
-    context: RunContext,
-    job: Job,
-    status: int,
-    body: dict,
-) -> None:
-    detail = body.get('detail', '')
-    reason = f'invalid_input: {detail}'
-    context.stream.emit_state(job.name, job.op_id, 'in_flight', 'failed')
-    await tx.apply(context.sessions, tx.Change(
-        run_id=context.run_id,
-        op_id=job.op_id,
-        event=vocab.ATTEMPT_REJECTED,
-        from_status='in_flight',
-        to_status='failed',
-        ts=context.now(),
-        detail=json.dumps({'http_status': status}),
-        fields={'reason': reason},
-    ))

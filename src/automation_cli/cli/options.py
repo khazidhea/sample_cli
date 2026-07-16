@@ -23,3 +23,7 @@ class SubmitOpts:
     jobs: tuple[dict, ...]
     force: bool = False
     concurrency: int = 4
+    max_attempts: int = 5
+    backoff_base: float = 0.5
+    timeout: float = 10.0
+    rate: float = 10.0

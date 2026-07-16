@@ -1,0 +1,255 @@
+import asyncio
+import json
+from dataclasses import dataclass
+
+from automation_cli.core import backoff, classify
+from automation_cli.engine.runtime import RunContext
+from automation_cli.net import api
+from automation_cli.obs import vocab
+from automation_cli.state import tx
+from automation_cli.state.models import Job
+
+_BACKOFF_CAP = 30.0
+
+
+@dataclass(frozen=True)
+class AttemptPolicy:
+    """Per-run retry tuning: budget, schedule, request timeout."""
+
+    max_attempts: int = 5
+    backoff_base: float = 0.5
+    timeout: float = 10.0
+
+
+async def submit_job(
+    context: RunContext,
+    job: Job,
+    policy: AttemptPolicy,
+) -> str:
+    """Drive one job through its attempts until a terminal answer.
+
+    The budget is per run; the cumulative count lives in the
+    journal as attempt.started events.
+    """
+    attempt = 0
+    while attempt < policy.max_attempts:
+        attempt += 1
+        reply = await _attempt_once(context, job, attempt, policy)
+        outcome = await _settle(context, job, reply)
+        if outcome is not None:
+            return outcome
+        exhausted = attempt == policy.max_attempts
+        await _record_retryable(context, job, reply, exhausted=exhausted)
+        if not exhausted:
+            await _wait_before_retry(context, job, attempt, policy, reply)
+    return 'failed'
+
+
+async def _settle(
+    context: RunContext,
+    job: Job,
+    reply: api.Reply,
+) -> str | None:
+    """Record a terminal verdict; None means retry territory."""
+    verdict = _verdict_of(reply)
+    if verdict == classify.Verdict.SUCCESS:
+        await _record_success(context, job, reply)
+        return 'succeeded'
+    if verdict == classify.Verdict.TERMINAL:
+        await _record_rejection(context, job, reply)
+        return 'failed'
+    if verdict == classify.Verdict.AMBIGUOUS:
+        await _record_ambiguous(context, job, reply)
+        return 'unresolved'
+    return None
+
+
+async def _attempt_once(
+    context: RunContext,
+    job: Job,
+    attempt: int,
+    policy: AttemptPolicy,
+) -> api.Reply:
+    await tx.apply(context.sessions, tx.Change(
+        run_id=context.run_id,
+        op_id=job.op_id,
+        event=vocab.ATTEMPT_STARTED,
+        from_status='pending',
+        to_status='in_flight',
+        ts=context.now(),
+        count_attempt=True,
+    ))
+    context.stream.emit_state(job.name, job.op_id, 'pending', 'in_flight')
+    context.stream.emit(
+        vocab.NARRATE_HTTP_REQUEST,
+        job=job.name,
+        op_id=job.op_id,
+        attempt=attempt,
+        method='POST',
+        path='/v1/instances',
+    )
+    reply = await api.create_instance(
+        context.http,
+        context.endpoint,
+        json.loads(job.payload),
+        job.key,
+        request_timeout=policy.timeout,
+    )
+    _narrate_reply(context, job, attempt, reply)
+    return reply
+
+
+def _verdict_of(reply: api.Reply) -> classify.Verdict:
+    if reply.failure is not None:
+        return classify.for_transport(reply.failure)
+    return classify.for_status(reply.status or 0)
+
+
+def _narrate_reply(
+    context: RunContext,
+    job: Job,
+    attempt: int,
+    reply: api.Reply,
+) -> None:
+    if reply.failure is not None:
+        context.stream.emit(
+            vocab.NARRATE_HTTP_ERROR,
+            level='error',
+            job=job.name,
+            op_id=job.op_id,
+            attempt=attempt,
+            error=reply.failure.value,
+        )
+        return
+    levels = {
+        classify.Verdict.SUCCESS: 'info',
+        classify.Verdict.TERMINAL: 'error',
+    }
+    context.stream.emit(
+        vocab.NARRATE_HTTP_RESPONSE,
+        level=levels.get(_verdict_of(reply), 'warn'),
+        job=job.name,
+        op_id=job.op_id,
+        attempt=attempt,
+        status=reply.status,
+        instance_id=reply.body.get('instance_id'),
+        error=reply.body.get('detail'),
+    )
+
+
+async def _record_success(
+    context: RunContext,
+    job: Job,
+    reply: api.Reply,
+) -> None:
+    context.stream.emit_state(job.name, job.op_id, 'in_flight', 'succeeded')
+    await tx.apply(context.sessions, tx.Change(
+        run_id=context.run_id,
+        op_id=job.op_id,
+        event=vocab.ATTEMPT_OK,
+        from_status='in_flight',
+        to_status='succeeded',
+        ts=context.now(),
+        detail=json.dumps({'http_status': reply.status}),
+        fields={
+            'instance_id': reply.body.get('instance_id'),
+            'replayed': bool(reply.body.get('replayed', False)),
+        },
+        supersede_failed_of=job.name,
+    ))
+
+
+async def _record_rejection(
+    context: RunContext,
+    job: Job,
+    reply: api.Reply,
+) -> None:
+    detail = reply.body.get('detail', '')
+    context.stream.emit_state(job.name, job.op_id, 'in_flight', 'failed')
+    await tx.apply(context.sessions, tx.Change(
+        run_id=context.run_id,
+        op_id=job.op_id,
+        event=vocab.ATTEMPT_REJECTED,
+        from_status='in_flight',
+        to_status='failed',
+        ts=context.now(),
+        detail=json.dumps({'http_status': reply.status}),
+        fields={'reason': f'invalid_input: {detail}'},
+    ))
+
+
+async def _record_ambiguous(
+    context: RunContext,
+    job: Job,
+    reply: api.Reply,
+) -> None:
+    context.stream.emit_state(job.name, job.op_id, 'in_flight', 'ambiguous')
+    await tx.apply(context.sessions, tx.Change(
+        run_id=context.run_id,
+        op_id=job.op_id,
+        event=vocab.ATTEMPT_TIMEOUT,
+        from_status='in_flight',
+        to_status='ambiguous',
+        ts=context.now(),
+        detail=json.dumps({'error': reply.describe()}),
+    ))
+
+
+async def _record_retryable(
+    context: RunContext,
+    job: Job,
+    reply: api.Reply,
+    exhausted: bool,
+) -> None:
+    if exhausted:
+        context.stream.emit_state(job.name, job.op_id, 'in_flight', 'failed')
+        await tx.apply(context.sessions, tx.Change(
+            run_id=context.run_id,
+            op_id=job.op_id,
+            event=vocab.BUDGET_EXHAUSTED,
+            from_status='in_flight',
+            to_status='failed',
+            ts=context.now(),
+            detail=json.dumps({'error': reply.describe()}),
+            fields={'reason': 'retry_budget_exhausted'},
+        ))
+        return
+    await tx.apply(context.sessions, tx.Change(
+        run_id=context.run_id,
+        op_id=job.op_id,
+        event=vocab.ATTEMPT_FAILED,
+        from_status='in_flight',
+        to_status='pending',
+        ts=context.now(),
+        detail=json.dumps({'error': reply.describe()}),
+    ))
+
+
+async def _wait_before_retry(
+    context: RunContext,
+    job: Job,
+    attempt: int,
+    policy: AttemptPolicy,
+    reply: api.Reply,
+) -> None:
+    delay = backoff.next_delay(
+        attempt,
+        base=policy.backoff_base,
+        cap=_BACKOFF_CAP,
+        rng=context.rng,
+    )
+    if reply.retry_after is not None:
+        delay = backoff.respect_retry_after(
+            reply.retry_after,
+            computed=delay,
+            rng=context.rng,
+        )
+    context.stream.emit(
+        vocab.NARRATE_RETRY_BACKOFF,
+        job=job.name,
+        op_id=job.op_id,
+        next_attempt=attempt + 1,
+        delay_ms=round(delay * 1000),
+        reason=reply.describe(),
+    )
+    await asyncio.sleep(delay)

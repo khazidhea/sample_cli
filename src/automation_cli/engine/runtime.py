@@ -3,6 +3,7 @@ import random
 from collections.abc import AsyncIterable
 from dataclasses import dataclass
 
+import niquests
 from dishka import (
     AsyncContainer,
     Provider,
@@ -43,6 +44,15 @@ class RuntimeProvider(Provider):
         return EventStream(clock=clock)
 
 
+class NetProvider(Provider):
+    scope = Scope.APP
+
+    @provide
+    async def http(self) -> AsyncIterable[niquests.AsyncSession]:
+        async with niquests.AsyncSession() as session:
+            yield session
+
+
 class StateProvider(Provider):
     scope = Scope.APP
 
@@ -57,10 +67,30 @@ class StateProvider(Provider):
         return sessions_for(engine)
 
 
+@dataclass(frozen=True)
+class Wiring:
+    """Everything a run resolves from the container, in one bundle."""
+
+    engine: AsyncEngine
+    sessions: Sessions
+    clock: Clock
+    rng: random.Random
+    stream: EventStream
+    http: niquests.AsyncSession
+
+
+class WiringProvider(Provider):
+    scope = Scope.APP
+
+    wiring = provide(Wiring)
+
+
 def build_container(opts: GlobalOpts) -> AsyncContainer:
     return make_async_container(
         RuntimeProvider(),
+        NetProvider(),
         StateProvider(),
+        WiringProvider(),
         context={GlobalOpts: opts},
     )
 
@@ -74,6 +104,7 @@ class RunContext:
     clock: Clock
     rng: random.Random
     stream: EventStream
+    http: niquests.AsyncSession
     endpoint: str
     run_id: str = ''
 
@@ -105,11 +136,13 @@ async def make_context(
     container: AsyncContainer,
     endpoint: str,
 ) -> RunContext:
+    wiring = await container.get(Wiring)
     return RunContext(
-        engine=await container.get(AsyncEngine),
-        sessions=await container.get(Sessions),
-        clock=await container.get(Clock),
-        rng=await container.get(random.Random),
-        stream=await container.get(EventStream),
+        engine=wiring.engine,
+        sessions=wiring.sessions,
+        clock=wiring.clock,
+        rng=wiring.rng,
+        stream=wiring.stream,
+        http=wiring.http,
         endpoint=endpoint,
     )
