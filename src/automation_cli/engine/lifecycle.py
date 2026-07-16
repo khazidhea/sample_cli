@@ -17,8 +17,6 @@ async def start_run(context: RunContext, argv: str) -> None:
         normalize(context.endpoint),
         now,
     )
-    context.run_id = context.mint_id('r')
-    context.stream.run_id = context.run_id
     pid = os.getpid()
     await runs_repo.insert(context.sessions, Run(
         run_id=context.run_id,

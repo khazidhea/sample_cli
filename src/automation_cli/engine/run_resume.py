@@ -2,7 +2,6 @@ import asyncio
 
 from automation_cli.cli.options import ResumeOpts
 from automation_cli.core import exit_codes
-from automation_cli.core.aimd import AimdLimiter
 from automation_cli.engine import lifecycle, planner, reconcile
 from automation_cli.engine.attempt import AttemptPolicy
 from automation_cli.engine.drain import DrainController
@@ -22,8 +21,7 @@ async def run_resume(opts: ResumeOpts, argv: str) -> dict[str, int]:
         opts.common.state_file,
         opts.common.endpoint,
     )
-    async with open_context(opts.common) as context:
-        context.limiter = AimdLimiter(clock=context.clock, rate=opts.rate)
+    async with open_context(opts.common, opts.rate) as context:
         return await _resume_to_completion(context, opts, argv)
 
 

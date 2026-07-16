@@ -15,6 +15,7 @@ from automation_cli.obs.stream import EventStream
 from automation_cli.state.engine import Sessions, open_rw, sessions_for
 
 _JITTER_SEED_ENV = 'AUTOMATION_JITTER_SEED'
+_MS_PER_SECOND = 1000
 
 
 def _seeded_rng() -> random.Random:
@@ -25,7 +26,12 @@ def _seeded_rng() -> random.Random:
 
 @dataclass
 class RunContext:
-    """Wiring one write-run needs everywhere: db, ids, clock, voice."""
+    """Wiring one write-run needs everywhere: db, ids, clock, voice.
+
+    Complete from birth — open_context yields it with the run id
+    minted and the limiter installed, so no caller ever sees a
+    half-assembled context.
+    """
 
     engine: AsyncEngine
     sessions: Sessions
@@ -34,14 +40,14 @@ class RunContext:
     stream: EventStream
     http: niquests.AsyncSession
     endpoint: str
-    run_id: str = ''
-    limiter: AimdLimiter | None = None
+    run_id: str
+    limiter: AimdLimiter
 
     def now(self) -> str:
         return rfc3339(self.clock.now())
 
     def mint(self) -> str:
-        return ulid.mint(self.rng)
+        return ulid.mint(self.rng, _epoch_ms(self.clock))
 
     def mint_id(self, prefix: str) -> str:
         tail = self.mint().lower()
@@ -49,9 +55,14 @@ class RunContext:
 
 
 @asynccontextmanager
-async def open_context(opts: GlobalOpts) -> AsyncIterator[RunContext]:
+async def open_context(
+    opts: GlobalOpts,
+    rate: float,
+) -> AsyncIterator[RunContext]:
     """Own the run's resources: the state engine and the HTTP session."""
     clock = SystemClock()
+    rng = _seeded_rng()
+    run_id = _mint_run_id(rng, clock)
     engine = open_rw(opts.state_file)
     try:
         async with niquests.AsyncSession() as http:
@@ -59,10 +70,21 @@ async def open_context(opts: GlobalOpts) -> AsyncIterator[RunContext]:
                 engine=engine,
                 sessions=sessions_for(engine),
                 clock=clock,
-                rng=_seeded_rng(),
-                stream=EventStream(clock=clock),
+                rng=rng,
+                stream=EventStream(clock=clock, run_id=run_id),
                 http=http,
                 endpoint=opts.endpoint,
+                run_id=run_id,
+                limiter=AimdLimiter(clock=clock, rate=rate),
             )
     finally:
         await engine.dispose()
+
+
+def _mint_run_id(rng: random.Random, clock: Clock) -> str:
+    tail = ulid.mint(rng, _epoch_ms(clock)).lower()
+    return f'r_{tail}'
+
+
+def _epoch_ms(clock: Clock) -> int:
+    return int(clock.now().timestamp() * _MS_PER_SECOND)

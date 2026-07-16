@@ -1,5 +1,4 @@
 import random
-import time
 
 _ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 _TIME_CHARS = 10
@@ -7,11 +6,10 @@ _RANDOM_CHARS = 16
 _BITS_PER_CHAR = 5
 
 
-def mint(rng: random.Random, now_ms: int | None = None) -> str:
-    """Mint a 26-char Crockford-base32 ULID from injected entropy."""
-    timestamp = time.time_ns() // 10 ** 6 if now_ms is None else now_ms
+def mint(rng: random.Random, now_ms: int) -> str:
+    """Mint a 26-char Crockford-base32 ULID from injected time+entropy."""
     entropy = rng.getrandbits(_RANDOM_CHARS * _BITS_PER_CHAR)
-    return _encode(timestamp, _TIME_CHARS) + _encode(entropy, _RANDOM_CHARS)
+    return _encode(now_ms, _TIME_CHARS) + _encode(entropy, _RANDOM_CHARS)
 
 
 def _encode(number: int, width: int) -> str:

@@ -1,4 +1,3 @@
-import asyncio
 import json
 from dataclasses import dataclass
 
@@ -138,8 +137,7 @@ async def _give_up_pending(context: RunContext, job: Job) -> str:
 
 
 def _notify_rate_limited(context: RunContext, reply: api.Reply) -> None:
-    is_429 = _verdict_of(reply) == classify.Verdict.RATE_LIMITED
-    if not is_429 or context.limiter is None:
+    if _verdict_of(reply) != classify.Verdict.RATE_LIMITED:
         return
     before, after = context.limiter.on_rate_limited(reply.retry_after)
     if reply.retry_after is not None:
@@ -186,8 +184,7 @@ async def _attempt_once(
     attempt: int,
     policy: AttemptPolicy,
 ) -> api.Reply:
-    if context.limiter is not None:
-        await context.limiter.acquire()
+    await context.limiter.acquire()
     context.stream.emit_state(job.name, job.op_id, 'pending', 'in_flight')
     context.stream.emit(
         vocab.NARRATE_HTTP_REQUEST,
@@ -366,4 +363,4 @@ async def _wait_before_retry(
         delay_ms=round(delay * 1000),
         reason=reply.describe(),
     )
-    await asyncio.sleep(delay)
+    await context.clock.sleep(delay)

@@ -2,7 +2,6 @@ import asyncio
 
 from automation_cli.cli.options import SubmitOpts
 from automation_cli.core import exit_codes
-from automation_cli.core.aimd import AimdLimiter
 from automation_cli.core.canonical import canonical_bytes
 from automation_cli.core.hashing import payload_hash
 from automation_cli.engine import dedup, lifecycle
@@ -24,8 +23,7 @@ async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
         opts.common.state_file,
         opts.common.endpoint,
     )
-    async with open_context(opts.common) as context:
-        context.limiter = AimdLimiter(clock=context.clock, rate=opts.rate)
+    async with open_context(opts.common, opts.rate) as context:
         return await _run_to_completion(context, opts, argv)
 
 
