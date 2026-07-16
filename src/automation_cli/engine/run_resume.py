@@ -1,40 +1,31 @@
 import asyncio
 
 from automation_cli.cli.options import ResumeOpts
-from automation_cli.core import exit_codes
+from automation_cli.core import status
 from automation_cli.engine import lifecycle, planner, reconcile
-from automation_cli.engine.attempt import AttemptPolicy
 from automation_cli.engine.drain import DrainController
 from automation_cli.engine.pool import submit_pool
-from automation_cli.engine.runtime import RunContext, open_context
+from automation_cli.engine.runtime import RunContext
 from automation_cli.obs import vocab
-from automation_cli.state import guard, tx
+from automation_cli.state import tx
 from automation_cli.state.models import Job
 from automation_cli.state.repo import queries
-
-_BASE_COUNTS = ('succeeded', 'skipped', 'failed', 'unresolved')
 
 
 async def run_resume(opts: ResumeOpts, argv: str) -> dict[str, int]:
     """Finish what a previous run left: reconcile first, then submit."""
-    await guard.ensure_endpoint_matches(
-        opts.common.state_file,
-        opts.common.endpoint,
-    )
-    async with open_context(opts.common, opts.rate) as context:
-        return await _resume_to_completion(context, opts, argv)
+    async with lifecycle.open_run(opts.common, opts.tuning, argv) as context:
+        return await _resume_to_completion(context, opts)
 
 
 async def _resume_to_completion(
     context: RunContext,
     opts: ResumeOpts,
-    argv: str,
 ) -> dict[str, int]:
-    await lifecycle.start_run(context, argv)
     plan = await planner.collect(
         context.sessions,
         context.clock.now(),
-        opts.stale_after,
+        opts.tuning.stale_after,
         hashes=opts.scope_hashes,
         selector_ops=await _selector_ops(context, opts),
     )
@@ -45,9 +36,7 @@ async def _resume_to_completion(
         in_flight_stale=len(plan.stale_in_flight),
     )
     counts = await _work_through(context, opts, plan)
-    summary = {label: counts.get(label, 0) for label in _BASE_COUNTS}
-    await lifecycle.finish_run(context, exit_codes.resolve(summary))
-    return summary
+    return await lifecycle.seal_run(context, counts)
 
 
 async def _work_through(
@@ -55,34 +44,30 @@ async def _work_through(
     opts: ResumeOpts,
     plan: planner.ResumePlan,
 ) -> dict[str, int]:
-    policy = AttemptPolicy(
-        max_attempts=opts.max_attempts,
-        backoff_base=opts.backoff_base,
-        timeout=opts.timeout,
-        reconcile_attempts=opts.reconcile_attempts,
-    )
     await _reclaim_stale(context, plan)
-    counts = dict.fromkeys(('succeeded', 'failed', 'unresolved'), 0)
+    counts = dict.fromkeys(
+        (status.SUCCEEDED, status.FAILED, 'unresolved'),
+        0,
+    )
     to_submit = list(plan.pending)
     answers = await asyncio.gather(*[
-        reconcile.resolve(context, job, policy.reconcile_policy())
+        reconcile.resolve(context, job, opts.tuning)
         for job in plan.ambiguous
     ])
     for job, answer in zip(plan.ambiguous, answers, strict=True):
-        if answer == 'pending':
-            job.status = 'pending'
+        if answer == status.PENDING:
+            job.status = status.PENDING
             to_submit.append(job)
         elif answer == 'parked':
             counts['unresolved'] += 1
         else:
-            counts['succeeded'] += 1
-    controller = DrainController(context.stream, opts.drain_grace)
+            counts[status.SUCCEEDED] += 1
+    controller = DrainController(context.stream, opts.tuning.drain_grace)
     controller.install()
     pool_counts = await submit_pool(
         context,
         to_submit,
-        policy,
-        opts.concurrency,
+        opts.tuning,
         controller,
     )
     controller.uninstall()
@@ -113,8 +98,8 @@ async def _reclaim_stale(
             run_id=context.run_id,
             op_id=job.op_id,
             event=vocab.RECOVER_STALE,
-            from_status='in_flight',
-            to_status='ambiguous',
+            from_status=status.IN_FLIGHT,
+            to_status=status.AMBIGUOUS,
             ts=context.now(),
             fields={
                 'claimed_by_run': context.run_id,

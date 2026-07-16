@@ -2,7 +2,8 @@ import asyncio
 import json
 from collections import Counter
 
-from automation_cli.engine.attempt import AttemptPolicy, submit_job
+from automation_cli.cli.options import TuningOpts
+from automation_cli.engine.attempt import submit_job
 from automation_cli.engine.drain import DrainController
 from automation_cli.engine.runtime import RunContext
 from automation_cli.engine.watch import watch_to_completion
@@ -15,15 +16,14 @@ from automation_cli.state.repo import jobs as jobs_repo
 async def submit_pool(
     context: RunContext,
     jobs: list[Job],
-    policy: AttemptPolicy,
-    concurrency: int,
+    tuning: TuningOpts,
     controller: DrainController,
 ) -> dict[str, int]:
     """Drive all jobs through bounded workers; drain on signal."""
-    slots = asyncio.Semaphore(concurrency)
+    slots = asyncio.Semaphore(tuning.concurrency)
     tasks = {
         asyncio.ensure_future(
-            _submit_bounded(context, job, policy, slots, controller),
+            _submit_bounded(context, job, tuning, slots, controller),
         ): job
         for job in jobs
     }
@@ -75,7 +75,7 @@ class _InFlightMark:
 async def _submit_bounded(
     context: RunContext,
     job: Job,
-    policy: AttemptPolicy,
+    tuning: TuningOpts,
     slots: asyncio.Semaphore,
     controller: DrainController,
 ) -> str:
@@ -83,7 +83,7 @@ async def _submit_bounded(
         if controller.draining.is_set():
             return 'pending'
         with _InFlightMark(controller):
-            return await submit_job(context, job, policy)
+            return await submit_job(context, job, tuning)
 
 
 async def _drain_and_flush(

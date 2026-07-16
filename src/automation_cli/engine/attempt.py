@@ -1,7 +1,7 @@
 import json
-from dataclasses import dataclass
 
-from automation_cli.core import backoff, classify
+from automation_cli.cli.options import TuningOpts
+from automation_cli.core import backoff, classify, status
 from automation_cli.engine import reconcile
 from automation_cli.engine.runtime import RunContext
 from automation_cli.net import api
@@ -13,27 +13,10 @@ _BACKOFF_CAP = 30.0
 _CONTINUE = 'continue'
 
 
-@dataclass(frozen=True)
-class AttemptPolicy:
-    """Per-run retry tuning: budget, schedule, request timeout."""
-
-    max_attempts: int = 5
-    backoff_base: float = 0.5
-    timeout: float = 10.0
-    reconcile_attempts: int = 3
-
-    def reconcile_policy(self) -> reconcile.ReconcilePolicy:
-        return reconcile.ReconcilePolicy(
-            attempts=self.reconcile_attempts,
-            backoff_base=self.backoff_base,
-            timeout=self.timeout,
-        )
-
-
 async def submit_job(
     context: RunContext,
     job: Job,
-    policy: AttemptPolicy,
+    tuning: TuningOpts,
 ) -> str:
     """Drive one job through its attempts until a terminal answer.
 
@@ -41,7 +24,7 @@ async def submit_job(
     journal as attempt.started events.
     """
     attempt = 0
-    while attempt < policy.max_attempts:
+    while attempt < tuning.max_attempts:
         attempt += 1
         claimed = await _claim(context, job, attempt)
         if not claimed:
@@ -52,7 +35,7 @@ async def submit_job(
                 outcome='already_claimed',
             )
             return 'claimed_elsewhere'
-        outcome = await _drive_attempt(context, job, attempt, policy)
+        outcome = await _drive_attempt(context, job, attempt, tuning)
         if outcome != _CONTINUE:
             return outcome
     return await _give_up_pending(context, job)
@@ -62,18 +45,18 @@ async def _drive_attempt(
     context: RunContext,
     job: Job,
     attempt: int,
-    policy: AttemptPolicy,
+    tuning: TuningOpts,
 ) -> str:
-    reply = await _attempt_once(context, job, attempt, policy)
-    outcome = await _settle(context, job, reply, policy)
+    reply = await _attempt_once(context, job, attempt, tuning)
+    outcome = await _settle(context, job, reply, tuning)
     if outcome is not None:
         return outcome
     _notify_rate_limited(context, reply)
-    exhausted = attempt == policy.max_attempts
+    exhausted = attempt == tuning.max_attempts
     await _record_retryable(context, job, reply, exhausted=exhausted)
     if exhausted:
-        return 'failed'
-    await _wait_before_retry(context, job, attempt, policy, reply)
+        return status.FAILED
+    await _wait_before_retry(context, job, attempt, tuning, reply)
     return _CONTINUE
 
 
@@ -81,18 +64,18 @@ async def _settle(
     context: RunContext,
     job: Job,
     reply: api.Reply,
-    policy: AttemptPolicy,
+    tuning: TuningOpts,
 ) -> str | None:
     """Record a terminal verdict; None means retry territory."""
     verdict = _verdict_of(reply)
     if verdict == classify.Verdict.SUCCESS:
         await _record_success(context, job, reply)
-        return 'succeeded'
+        return status.SUCCEEDED
     if verdict == classify.Verdict.TERMINAL:
         await _record_rejection(context, job, reply)
-        return 'failed'
+        return status.FAILED
     if verdict == classify.Verdict.AMBIGUOUS:
-        return await _resolve_ambiguity(context, job, reply, policy)
+        return await _resolve_ambiguity(context, job, reply, tuning)
     return None
 
 
@@ -100,7 +83,7 @@ async def _resolve_ambiguity(
     context: RunContext,
     job: Job,
     reply: api.Reply,
-    policy: AttemptPolicy,
+    tuning: TuningOpts,
 ) -> str:
     """Never guess: write the unknown down, then ask the server.
 
@@ -109,12 +92,8 @@ async def _resolve_ambiguity(
     us in an infinite verify-retry loop.
     """
     await _record_ambiguous(context, job, reply)
-    answer = await reconcile.resolve(
-        context,
-        job,
-        policy.reconcile_policy(),
-    )
-    if answer == 'pending':
+    answer = await reconcile.resolve(context, job, tuning)
+    if answer == status.PENDING:
         return _CONTINUE
     if answer == 'parked':
         return 'unresolved'
@@ -128,12 +107,12 @@ async def _give_up_pending(context: RunContext, job: Job) -> str:
         op_id=job.op_id,
         event=vocab.BUDGET_EXHAUSTED,
         fence_run=context.run_id,
-        from_status='pending',
-        to_status='failed',
+        from_status=status.PENDING,
+        to_status=status.FAILED,
         ts=context.now(),
         fields={'reason': 'retry_budget_exhausted'},
     ))
-    return 'failed'
+    return status.FAILED
 
 
 def _notify_rate_limited(context: RunContext, reply: api.Reply) -> None:
@@ -165,11 +144,11 @@ async def _claim(context: RunContext, job: Job, attempt: int) -> bool:
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.ATTEMPT_STARTED,
-        from_status='pending',
-        to_status='in_flight',
+        from_status=status.PENDING,
+        to_status=status.IN_FLIGHT,
         ts=context.now(),
         count_attempt=True,
-        require_status='pending',
+        require_status=status.PENDING,
         fields={
             'claimed_by_run': context.run_id,
             'claim_epoch': Job.claim_epoch + 1,
@@ -182,10 +161,15 @@ async def _attempt_once(
     context: RunContext,
     job: Job,
     attempt: int,
-    policy: AttemptPolicy,
+    tuning: TuningOpts,
 ) -> api.Reply:
     await context.limiter.acquire()
-    context.stream.emit_state(job.name, job.op_id, 'pending', 'in_flight')
+    context.stream.emit_state(
+        job.name,
+        job.op_id,
+        status.PENDING,
+        status.IN_FLIGHT,
+    )
     context.stream.emit(
         vocab.NARRATE_HTTP_REQUEST,
         job=job.name,
@@ -199,7 +183,7 @@ async def _attempt_once(
         context.endpoint,
         json.loads(job.payload),
         job.key,
-        request_timeout=policy.timeout,
+        request_timeout=tuning.timeout,
     )
     _narrate_reply(context, job, attempt, reply)
     return reply
@@ -209,6 +193,10 @@ def _verdict_of(reply: api.Reply) -> classify.Verdict:
     if reply.failure is not None:
         return classify.for_transport(reply.failure)
     return classify.for_status(reply.status or 0)
+
+
+def _error_detail(reply: api.Reply) -> str:
+    return json.dumps({'error': reply.describe()})
 
 
 def _narrate_reply(
@@ -248,14 +236,19 @@ async def _record_success(
     job: Job,
     reply: api.Reply,
 ) -> None:
-    context.stream.emit_state(job.name, job.op_id, 'in_flight', 'succeeded')
+    context.stream.emit_state(
+        job.name,
+        job.op_id,
+        status.IN_FLIGHT,
+        status.SUCCEEDED,
+    )
     await tx.apply(context.sessions, tx.Change(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.ATTEMPT_OK,
         fence_run=context.run_id,
-        from_status='in_flight',
-        to_status='succeeded',
+        from_status=status.IN_FLIGHT,
+        to_status=status.SUCCEEDED,
         ts=context.now(),
         detail=json.dumps({'http_status': reply.status}),
         fields={
@@ -272,14 +265,19 @@ async def _record_rejection(
     reply: api.Reply,
 ) -> None:
     detail = reply.body.get('detail', '')
-    context.stream.emit_state(job.name, job.op_id, 'in_flight', 'failed')
+    context.stream.emit_state(
+        job.name,
+        job.op_id,
+        status.IN_FLIGHT,
+        status.FAILED,
+    )
     await tx.apply(context.sessions, tx.Change(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.ATTEMPT_REJECTED,
         fence_run=context.run_id,
-        from_status='in_flight',
-        to_status='failed',
+        from_status=status.IN_FLIGHT,
+        to_status=status.FAILED,
         ts=context.now(),
         detail=json.dumps({'http_status': reply.status}),
         fields={'reason': f'invalid_input: {detail}'},
@@ -291,16 +289,21 @@ async def _record_ambiguous(
     job: Job,
     reply: api.Reply,
 ) -> None:
-    context.stream.emit_state(job.name, job.op_id, 'in_flight', 'ambiguous')
+    context.stream.emit_state(
+        job.name,
+        job.op_id,
+        status.IN_FLIGHT,
+        status.AMBIGUOUS,
+    )
     await tx.apply(context.sessions, tx.Change(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.ATTEMPT_TIMEOUT,
         fence_run=context.run_id,
-        from_status='in_flight',
-        to_status='ambiguous',
+        from_status=status.IN_FLIGHT,
+        to_status=status.AMBIGUOUS,
         ts=context.now(),
-        detail=json.dumps({'error': reply.describe()}),
+        detail=_error_detail(reply),
     ))
 
 
@@ -311,16 +314,21 @@ async def _record_retryable(
     exhausted: bool,
 ) -> None:
     if exhausted:
-        context.stream.emit_state(job.name, job.op_id, 'in_flight', 'failed')
+        context.stream.emit_state(
+            job.name,
+            job.op_id,
+            status.IN_FLIGHT,
+            status.FAILED,
+        )
         await tx.apply(context.sessions, tx.Change(
             run_id=context.run_id,
             op_id=job.op_id,
             event=vocab.BUDGET_EXHAUSTED,
             fence_run=context.run_id,
-            from_status='in_flight',
-            to_status='failed',
+            from_status=status.IN_FLIGHT,
+            to_status=status.FAILED,
             ts=context.now(),
-            detail=json.dumps({'error': reply.describe()}),
+            detail=_error_detail(reply),
             fields={'reason': 'retry_budget_exhausted'},
         ))
         return
@@ -329,10 +337,10 @@ async def _record_retryable(
         op_id=job.op_id,
         event=vocab.ATTEMPT_FAILED,
         fence_run=context.run_id,
-        from_status='in_flight',
-        to_status='pending',
+        from_status=status.IN_FLIGHT,
+        to_status=status.PENDING,
         ts=context.now(),
-        detail=json.dumps({'error': reply.describe()}),
+        detail=_error_detail(reply),
     ))
 
 
@@ -340,12 +348,12 @@ async def _wait_before_retry(
     context: RunContext,
     job: Job,
     attempt: int,
-    policy: AttemptPolicy,
+    tuning: TuningOpts,
     reply: api.Reply,
 ) -> None:
     delay = backoff.next_delay(
         attempt,
-        base=policy.backoff_base,
+        base=tuning.backoff_base,
         cap=_BACKOFF_CAP,
         rng=context.rng,
     )

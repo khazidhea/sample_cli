@@ -7,10 +7,12 @@ from typing import Annotated
 import typer
 
 from automation_cli.cli import units, validate
-from automation_cli.cli.options import GlobalOpts, SubmitOpts
+from automation_cli.cli.options import GlobalOpts, SubmitOpts, TuningOpts
 from automation_cli.core import exit_codes
 from automation_cli.engine.run_submit import run_submit
 from automation_cli.render.summary_out import emit_summary
+
+DEFAULT_STATE_FILE = Path('./state.db')
 
 EndpointFlag = Annotated[str, typer.Option(
     '--endpoint',
@@ -69,7 +71,7 @@ StaleAfterFlag = Annotated[str, typer.Option(
 
 def submit(
     endpoint: EndpointFlag = 'http://localhost:8080',
-    state_file: StateFileFlag = Path('./state.db'),
+    state_file: StateFileFlag = DEFAULT_STATE_FILE,
     output: OutputFlag = 'text',
     input_file: InputFlag = None,
     force: ForceFlag = False,
@@ -98,6 +100,38 @@ def submit(
         ),
         jobs=jobs,
         force=force,
+        tuning=parse_tuning(
+            concurrency=concurrency,
+            max_attempts=max_attempts,
+            backoff_base=backoff_base,
+            timeout=timeout,
+            rate=rate,
+            reconcile_attempts=reconcile_attempts,
+            drain_grace=drain_grace,
+            stale_after=stale_after,
+        ),
+    )
+    argv = json.dumps(
+        {'command': 'submit', 'flags': dataclasses.asdict(opts)},
+        default=str,
+    )
+    summary = asyncio.run(run_submit(opts, argv))
+    emit_summary(summary, output)
+    raise typer.Exit(exit_codes.resolve(summary))
+
+
+def parse_tuning(
+    concurrency: int,
+    max_attempts: int,
+    backoff_base: str,
+    timeout: str,
+    rate: str,
+    reconcile_attempts: int,
+    drain_grace: str,
+    stale_after: str,
+) -> TuningOpts:
+    """Convert flag strings into the one write-run dials value."""
+    return TuningOpts(
         concurrency=concurrency,
         max_attempts=max_attempts,
         backoff_base=units.parse_duration(backoff_base),
@@ -107,13 +141,6 @@ def submit(
         drain_grace=units.parse_duration(drain_grace),
         stale_after=units.parse_duration(stale_after),
     )
-    argv = json.dumps(
-        {'command': 'submit', 'flags': dataclasses.asdict(opts)},
-        default=str,
-    )
-    summary = asyncio.run(run_submit(opts, argv))
-    emit_summary(summary, output)
-    raise typer.Exit(exit_codes.resolve(summary))
 
 
 def _collect_jobs(

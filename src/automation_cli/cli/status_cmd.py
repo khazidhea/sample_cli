@@ -1,5 +1,4 @@
 import asyncio
-from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -7,6 +6,7 @@ import typer
 from automation_cli.cli import units
 from automation_cli.cli.options import GlobalOpts, StatusOpts
 from automation_cli.cli.submit_cmd import (
+    DEFAULT_STATE_FILE,
     EndpointFlag,
     OutputFlag,
     StateFileFlag,
@@ -38,7 +38,7 @@ FailIfAnyFlag = Annotated[bool, typer.Option(
 def status(
     job: JobArg = None,
     endpoint: EndpointFlag = 'http://localhost:8080',
-    state_file: StateFileFlag = Path('./state.db'),
+    state_file: StateFileFlag = DEFAULT_STATE_FILE,
     output: OutputFlag = 'text',
     history: HistoryFlag = False,
     verify: VerifyFlag = False,

@@ -1,14 +1,14 @@
 import asyncio
 import dataclasses
 import json
-from pathlib import Path
 
 import typer
 
-from automation_cli.cli import units, validate
+from automation_cli.cli import validate
 from automation_cli.cli.options import GlobalOpts, ResumeOpts
 from automation_cli.cli.status_cmd import JobArg
 from automation_cli.cli.submit_cmd import (
+    DEFAULT_STATE_FILE,
     BackoffBaseFlag,
     ConcurrencyFlag,
     DrainGraceFlag,
@@ -21,6 +21,7 @@ from automation_cli.cli.submit_cmd import (
     StaleAfterFlag,
     StateFileFlag,
     TimeoutFlag,
+    parse_tuning,
 )
 from automation_cli.core import exit_codes
 from automation_cli.core.hashing import payload_hash
@@ -31,7 +32,7 @@ from automation_cli.render.summary_out import emit_summary
 def resume(
     job: JobArg = None,
     endpoint: EndpointFlag = 'http://localhost:8080',
-    state_file: StateFileFlag = Path('./state.db'),
+    state_file: StateFileFlag = DEFAULT_STATE_FILE,
     output: OutputFlag = 'text',
     input_file: InputFlag = None,
     concurrency: ConcurrencyFlag = 4,
@@ -58,14 +59,16 @@ def resume(
         ),
         selector=job,
         scope_hashes=scope_hashes,
-        concurrency=concurrency,
-        max_attempts=max_attempts,
-        backoff_base=units.parse_duration(backoff_base),
-        timeout=units.parse_duration(timeout),
-        rate=units.parse_rate(rate),
-        reconcile_attempts=reconcile_attempts,
-        drain_grace=units.parse_duration(drain_grace),
-        stale_after=units.parse_duration(stale_after),
+        tuning=parse_tuning(
+            concurrency=concurrency,
+            max_attempts=max_attempts,
+            backoff_base=backoff_base,
+            timeout=timeout,
+            rate=rate,
+            reconcile_attempts=reconcile_attempts,
+            drain_grace=drain_grace,
+            stale_after=stale_after,
+        ),
     )
     argv = json.dumps(
         {'command': 'resume', 'flags': dataclasses.asdict(opts)},

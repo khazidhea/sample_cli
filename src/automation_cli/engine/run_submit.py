@@ -1,72 +1,37 @@
 import asyncio
 
 from automation_cli.cli.options import SubmitOpts
-from automation_cli.core import exit_codes
+from automation_cli.core import status
 from automation_cli.core.canonical import canonical_bytes
 from automation_cli.core.hashing import payload_hash
 from automation_cli.engine import dedup, lifecycle
-from automation_cli.engine.attempt import AttemptPolicy
 from automation_cli.engine.drain import DrainController
 from automation_cli.engine.pool import submit_pool
-from automation_cli.engine.runtime import RunContext, open_context
+from automation_cli.engine.runtime import RunContext
 from automation_cli.obs import vocab
-from automation_cli.state import guard, tx
+from automation_cli.state import tx
 from automation_cli.state.models import Job
 from automation_cli.state.repo import jobs as jobs_repo
-
-_BASE_COUNTS = ('succeeded', 'skipped', 'failed', 'unresolved')
 
 
 async def run_submit(opts: SubmitOpts, argv: str) -> dict[str, int]:
     """Submit the run's jobs; return the summary counters."""
-    await guard.ensure_endpoint_matches(
-        opts.common.state_file,
-        opts.common.endpoint,
-    )
-    async with open_context(opts.common, opts.rate) as context:
-        return await _run_to_completion(context, opts, argv)
+    async with lifecycle.open_run(opts.common, opts.tuning, argv) as context:
+        return await _run_to_completion(context, opts)
 
 
 async def _run_to_completion(
     context: RunContext,
     opts: SubmitOpts,
-    argv: str,
 ) -> dict[str, int]:
-    await lifecycle.start_run(context, argv)
-    controller = DrainController(context.stream, opts.drain_grace)
+    controller = DrainController(context.stream, opts.tuning.drain_grace)
     controller.install()
     plan = await dedup.decide(context.sessions, opts.jobs, opts.force)
     _narrate_skips(context, plan)
     jobs = await _collect_jobs(context, plan)
-    counts = await submit_pool(
-        context,
-        jobs,
-        _policy_from(opts),
-        opts.concurrency,
-        controller,
-    )
+    counts = await submit_pool(context, jobs, opts.tuning, controller)
     controller.uninstall()
-    summary = _summarize(counts, skipped=len(plan.skips))
-    await lifecycle.finish_run(context, exit_codes.resolve(summary))
-    return summary
-
-
-def _policy_from(opts: SubmitOpts) -> AttemptPolicy:
-    return AttemptPolicy(
-        max_attempts=opts.max_attempts,
-        backoff_base=opts.backoff_base,
-        timeout=opts.timeout,
-        reconcile_attempts=opts.reconcile_attempts,
-    )
-
-
-def _summarize(counts: dict[str, int], skipped: int) -> dict[str, int]:
-    summary = {label: counts.get(label, 0) for label in _BASE_COUNTS}
-    summary['skipped'] = skipped
-    for extra in ('ambiguous', 'pending', 'interrupted'):
-        if counts.get(extra):
-            summary[extra] = counts[extra]
-    return summary
+    return await lifecycle.seal_run(context, counts, skipped=len(plan.skips))
 
 
 def _narrate_skips(context: RunContext, plan: dedup.DedupPlan) -> None:
@@ -104,7 +69,7 @@ async def _register_all(
     context.stream.emit(
         vocab.NARRATE_BATCH_ACCEPTED,
         jobs=len(jobs),
-        status='pending',
+        status=status.PENDING,
     )
     for job in inserted:
         context.stream.emit(
@@ -113,7 +78,7 @@ async def _register_all(
             op_id=job.op_id,
             key=job.key,
             hash=job.hash,
-            status='pending',
+            status=status.PENDING,
         )
     return inserted + await _adopt_lost_races(context, jobs, inserted)
 
@@ -153,7 +118,7 @@ async def _reopen_retries(
 
     Rows still pending just continue; dedup shields only success.
     """
-    failed_rows = [job for job in retries if job.status == 'failed']
+    failed_rows = [job for job in retries if job.status == status.FAILED]
     for job in failed_rows:
         context.stream.emit(
             vocab.NARRATE_RETRY_MATCHED,
@@ -168,15 +133,15 @@ async def _reopen_retries(
             run_id=context.run_id,
             op_id=row.op_id,
             event=vocab.RETRY_MATCHED,
-            from_status='failed',
-            to_status='pending',
+            from_status=status.FAILED,
+            to_status=status.PENDING,
             ts=context.now(),
             fields={'reason': None},
         ))
         for row in failed_rows
     ])
     for reopened in failed_rows:
-        reopened.status = 'pending'
+        reopened.status = status.PENDING
     return retries
 
 
@@ -187,6 +152,6 @@ def _build_job(context: RunContext, payload: dict) -> Job:
         name=payload['name'],
         payload=canonical_bytes(payload).decode(),
         key=context.mint(),
-        status='pending',
+        status=status.PENDING,
         updated_at=context.now(),
     )

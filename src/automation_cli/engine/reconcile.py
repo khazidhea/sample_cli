@@ -1,7 +1,7 @@
 import json
-from dataclasses import dataclass
 
-from automation_cli.core import backoff
+from automation_cli.cli.options import TuningOpts
+from automation_cli.core import backoff, status
 from automation_cli.engine.runtime import RunContext
 from automation_cli.net import api
 from automation_cli.obs import vocab
@@ -13,19 +13,10 @@ _NOT_FOUND = 404
 _BACKOFF_CAP = 30.0
 
 
-@dataclass(frozen=True)
-class ReconcilePolicy:
-    """GET-by-key budget per ambiguous row, same backoff schedule."""
-
-    attempts: int = 3
-    backoff_base: float = 0.5
-    timeout: float = 10.0
-
-
 async def resolve(
     context: RunContext,
     job: Job,
-    policy: ReconcilePolicy,
+    tuning: TuningOpts,
 ) -> str:
     """Ask the server what an ambiguous row's outcome really was.
 
@@ -34,18 +25,18 @@ async def resolve(
     but never increment attempts.
     """
     attempt = 0
-    while attempt < policy.attempts:
+    while attempt < tuning.reconcile_attempts:
         attempt += 1
-        reply = await _lookup_once(context, job, attempt, policy)
+        reply = await _lookup_once(context, job, attempt, tuning)
         if reply.status == _FOUND:
             await _record_found(context, job, reply)
-            return 'succeeded'
+            return status.SUCCEEDED
         if reply.status == _NOT_FOUND:
             await _record_not_found(context, job)
-            return 'pending'
-        if attempt < policy.attempts:
-            await _wait_between_lookups(context, attempt, policy)
-    await _record_parked(context, job, policy.attempts)
+            return status.PENDING
+        if attempt < tuning.reconcile_attempts:
+            await _wait_between_lookups(context, attempt, tuning)
+    await _record_parked(context, job, tuning.reconcile_attempts)
     return 'parked'
 
 
@@ -53,14 +44,14 @@ async def _lookup_once(
     context: RunContext,
     job: Job,
     attempt: int,
-    policy: ReconcilePolicy,
+    tuning: TuningOpts,
 ) -> api.Reply:
     await tx.apply(context.sessions, tx.Change(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.RECONCILE_LOOKUP,
-        from_status='ambiguous',
-        to_status='ambiguous',
+        from_status=status.AMBIGUOUS,
+        to_status=status.AMBIGUOUS,
         ts=context.now(),
     ))
     context.stream.emit(
@@ -74,7 +65,7 @@ async def _lookup_once(
         context.http,
         context.endpoint,
         job.key,
-        request_timeout=policy.timeout,
+        request_timeout=tuning.timeout,
     )
     if reply.status not in {_FOUND, _NOT_FOUND}:
         context.stream.emit(
@@ -106,8 +97,8 @@ async def _record_found(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.RECONCILE_FOUND,
-        from_status='ambiguous',
-        to_status='succeeded',
+        from_status=status.AMBIGUOUS,
+        to_status=status.SUCCEEDED,
         ts=context.now(),
         detail=json.dumps({'instance_id': instance_id}),
         fields={'instance_id': instance_id, 'reconciled': True},
@@ -129,8 +120,8 @@ async def _record_not_found(context: RunContext, job: Job) -> None:
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.RECONCILE_NOT_FOUND,
-        from_status='ambiguous',
-        to_status='pending',
+        from_status=status.AMBIGUOUS,
+        to_status=status.PENDING,
         ts=context.now(),
     ))
 
@@ -152,15 +143,15 @@ async def _record_parked(
         level='warn',
         job=job.name,
         op_id=job.op_id,
-        status='ambiguous',
+        status=status.AMBIGUOUS,
         note='outcome unknown — will reconcile on resume',
     )
     await tx.apply(context.sessions, tx.Change(
         run_id=context.run_id,
         op_id=job.op_id,
         event=vocab.RECONCILE_UNAVAILABLE,
-        from_status='ambiguous',
-        to_status='ambiguous',
+        from_status=status.AMBIGUOUS,
+        to_status=status.AMBIGUOUS,
         ts=context.now(),
         fields={'reason': 'reconcile_unavailable'},
     ))
@@ -169,11 +160,11 @@ async def _record_parked(
 async def _wait_between_lookups(
     context: RunContext,
     attempt: int,
-    policy: ReconcilePolicy,
+    tuning: TuningOpts,
 ) -> None:
     delay = backoff.next_delay(
         attempt,
-        base=policy.backoff_base,
+        base=tuning.backoff_base,
         cap=_BACKOFF_CAP,
         rng=context.rng,
     )
