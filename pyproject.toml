@@ -24,6 +24,7 @@ fakecloud = "fakecloud.cli:main"
 dev = [
     "httpx>=0.28.1",
     "pytest>=8.4",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.12",
     "ty",
     "wemake-python-styleguide>=1.1",
@@ -38,7 +39,7 @@ packages = ["src/automation_cli", "src/fakecloud"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -n auto --dist worksteal"
 markers = [
     "subprocess: scenario tests that spawn real CLI processes",
 ]

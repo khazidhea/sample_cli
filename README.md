@@ -18,8 +18,9 @@ fetch it).
 
 ```bash
 uv sync
-uv run pytest               # full suite, ~1 min
-uv run pytest -m "not subprocess"   # fast inner loop
+uv run pytest               # full suite, parallel via xdist, ~8s
+uv run pytest -m "not subprocess"   # skip the real-process scenarios
+uv run pytest -p no:xdist   # single process, e.g. for debugging
 ```
 
 ## Run
@@ -192,5 +193,7 @@ Layout: `src/automation_cli/` (the deliverable),
 `tests/fakecloud/`, `tests/scenarios/` (one file per playbook
 scenario). Time in tests is scaled, not faked: every duration flag
 accepts sub-second values (`--timeout 300ms`, `--backoff-base 5ms`),
-so the whole suite replays eighteen disaster scenarios in about a
-minute of wall clock.
+so the whole suite replays eighteen disaster scenarios in seconds.
+Tests run in parallel (pytest-xdist, work-stealing) — every test
+gets its own tmp state file and an OS-assigned server port, so
+workers never share anything.
