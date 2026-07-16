@@ -2,7 +2,7 @@ from datetime import datetime
 
 from sqlalchemy import or_, select
 
-from automation_cli.engine import stale
+from automation_cli.state import liveness
 from automation_cli.state.engine import Sessions
 from automation_cli.state.models import Event, Job, Run
 
@@ -78,7 +78,7 @@ async def _dead_runs(session, rows, now, stale_after) -> set[str]:
     )
     return {
         run.run_id for run in runs
-        if stale.run_is_dead(run, now, stale_after)
+        if liveness.run_is_dead(run, now, stale_after)
     }
 
 

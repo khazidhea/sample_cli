@@ -1,18 +1,20 @@
+import asyncio
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from automation_cli.cli.options import GlobalOpts, TuningOpts
 from automation_cli.core import exit_codes, status
 from automation_cli.core.endpoint import normalize
 from automation_cli.engine.runtime import RunContext, open_context
-from automation_cli.engine.stale import pid_start_of
 from automation_cli.state import guard, schema
+from automation_cli.state.liveness import pid_start_of
 from automation_cli.state.models import Run
 from automation_cli.state.repo import runs as runs_repo
 
 _BASE_COUNTS = (status.SUCCEEDED, 'skipped', status.FAILED, 'unresolved')
 _EXTRA_COUNTS = (status.AMBIGUOUS, status.PENDING, 'interrupted')
+_BEATS_PER_STALE_WINDOW = 3
 
 
 @asynccontextmanager
@@ -24,13 +26,22 @@ async def open_run(
     """The write-run ceremony every state-changing command shares.
 
     Guard the endpoint, own the run's resources, make the run
-    itself durable — the caller receives a context whose journal
-    writes all belong to a recorded run.
+    itself durable and keep its heartbeat fresh — the caller
+    receives a context whose journal writes all belong to a
+    recorded, provably-live run.
     """
     await guard.ensure_endpoint_matches(common.state_file, common.endpoint)
     async with open_context(common, tuning.rate) as context:
         await _start_run(context, argv)
-        yield context
+        beat = asyncio.ensure_future(
+            _heartbeat(context, tuning.stale_after),
+        )
+        try:
+            yield context
+        finally:
+            beat.cancel()
+            with suppress(asyncio.CancelledError):
+                await beat
 
 
 async def seal_run(
@@ -55,6 +66,22 @@ async def seal_run(
         exit_codes.resolve(summary),
     )
     return summary
+
+
+async def _heartbeat(context: RunContext, stale_after: float) -> None:
+    """Keep run_is_dead's heartbeat clause honest: beat while alive.
+
+    A run that stops beating for a whole --stale-after window is
+    declarable dead even where the pid can't be probed.
+    """
+    interval = stale_after / _BEATS_PER_STALE_WINDOW
+    while True:
+        await context.clock.sleep(interval)
+        await runs_repo.beat(
+            context.sessions,
+            context.run_id,
+            context.now(),
+        )
 
 
 async def _start_run(context: RunContext, argv: str) -> None:

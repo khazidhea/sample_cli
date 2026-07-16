@@ -9,6 +9,16 @@ async def insert(sessions: Sessions, run: Run) -> None:
         session.add(run)
 
 
+async def beat(sessions: Sessions, run_id: str, at: str) -> None:
+    """Refresh the run's liveness proof while it works."""
+    async with sessions() as session, session.begin():
+        await session.execute(
+            update(Run)
+            .where(Run.run_id == run_id)
+            .values(heartbeat_at=at),
+        )
+
+
 async def finalize(
     sessions: Sessions,
     run_id: str,

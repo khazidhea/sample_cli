@@ -3,7 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
-from automation_cli.engine import stale
+from automation_cli.state import liveness
 from automation_cli.state.engine import Sessions
 from automation_cli.state.models import Job, Run
 
@@ -54,13 +54,7 @@ def _place(
     if job.status == 'pending':
         plan.pending.append(job)
         return
-    claim_run = runs.get(job.claimed_by_run or '')
-    claim_dead = claim_run is None or stale.run_is_dead(
-        claim_run,
-        now,
-        stale_after,
-    )
-    if claim_dead:
+    if liveness.claim_is_dead(job, runs, now, stale_after):
         plan.stale_in_flight.append(job)
 
 

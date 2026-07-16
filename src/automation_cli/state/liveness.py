@@ -1,8 +1,16 @@
+"""Run liveness: the one place that decides a run is dead.
+
+Resume's planner, status --attention and the run scaffold all ask
+these questions; the evidence (finished_at, pid + start tick,
+heartbeat age) is interpreted here and nowhere else.
+"""
+
 import os
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
-from automation_cli.state.models import Run
+from automation_cli.state.models import Job, Run
 
 _STAT_STARTTIME_FIELD = 21
 
@@ -29,6 +37,19 @@ def run_is_dead(run: Run, now: datetime, stale_after: float) -> bool:
     if not _pid_alive(run.pid, run.pid_start):
         return True
     return _heartbeat_age(run, now) > stale_after
+
+
+def claim_is_dead(
+    job: Job,
+    runs: Mapping[str, Run],
+    now: datetime,
+    stale_after: float,
+) -> bool:
+    """A claim is dead when no live run holds it."""
+    claim_run = runs.get(job.claimed_by_run or '')
+    if claim_run is None:
+        return True
+    return run_is_dead(claim_run, now, stale_after)
 
 
 def _pid_alive(pid: int, recorded_start: str | None) -> bool:
